@@ -9,6 +9,9 @@ use App\Support\AdminNotifications;
 use App\Support\ImmigrationCases;
 use Illuminate\Support\Facades\Notification;
 
+// These tests are about the status; the cashier gate is tested in ImmigrationCaseCashierTest.
+beforeEach(fn () => immigrationCasesArePaid());
+
 /**
  * A released file is locked. The agent asks the admin to unlock it (Request edit, with a reason); the admin
  * approves (the file opens again) or declines with a note (it stays locked and the agent may ask again).

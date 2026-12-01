@@ -7,6 +7,9 @@ use App\Models\ImmigrationRestamping;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
+// These tests are about the status; the cashier gate is tested in ImmigrationCaseCashierTest.
+beforeEach(fn () => immigrationCasesArePaid());
+
 function releaseOfficer(): User
 {
     return User::factory()->create(['role' => 'admin']);

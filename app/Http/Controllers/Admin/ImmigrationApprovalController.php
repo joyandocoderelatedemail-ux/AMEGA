@@ -87,7 +87,9 @@ class ImmigrationApprovalController extends Controller
 
         Commissions::record($request, 'immigration', $kind, $case, $case->reference(), $case->client?->full_name);
 
-        return back()->with('success', "{$case->reference()} approved. The agent can print it and take it to the BI.");
+        return back()->with('success', $case->awaitsCashier()
+            ? "{$case->reference()} approved. The agent can print it; it goes to the cashier, and is filed with the BI once a payment is recorded."
+            : "{$case->reference()} approved. The agent can print it and take it to the BI.");
     }
 
     public function reject(Request $request, string $kind, int $id): RedirectResponse
@@ -246,7 +248,12 @@ class ImmigrationApprovalController extends Controller
         // The extension's rows are the agent's work: the commission is for whoever sent them, kept on the client's folder.
         Commissions::record($request, 'immigration', 'extensions', $client, 'Visa Extension', $client->full_name, Approvals::makerOf($rows->first()));
 
-        return back()->with('success', "The Visa Extension of {$client->full_name} is approved".($until ? ". The visa is now valid until {$until->format('F j, Y')}." : '.'));
+        return back()->with('success', "The Visa Extension of {$client->full_name} is approved".match (true) {
+            $until !== null => ". The visa is now valid until {$until->format('F j, Y')}.",
+            // A row sent back after a payment (an edit) is already with the cashier, or already paid.
+            $rows->contains(fn (ImmigrationClientExtension $row): bool => (float) $row->amount_paid <= 0) => '. It goes to the cashier: the visa moves on once a payment is recorded.',
+            default => '.',
+        });
     }
 
     /**

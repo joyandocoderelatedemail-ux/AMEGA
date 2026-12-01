@@ -7,6 +7,7 @@ use App\Models\ImmigrationOverstay;
 use App\Models\ImmigrationPetition;
 use App\Models\User;
 use App\Services\ClientAccountService;
+use App\Services\ImmigrationExtensionPaymentRecorder;
 use App\Support\DocumentStorage;
 use Database\Seeders\ImmigrationPricingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -149,11 +150,11 @@ test('agent can create a client sheet with documents and ledger rows', function 
         'document_type' => 'acr_icard',
         'ssrn_number' => 'SSRN-4471',
     ]);
-    // The SOA / OR # is the counter's own running number: whatever was typed is ignored.
+    // The SOA / OR # is the counter's own running number, and Amount Paid is the cashier's: whatever was typed is ignored.
     $this->assertDatabaseHas('immigration_client_extensions', [
         'sequence' => 1,
         'soa_or_number' => 'SOA-'.now()->format('Y').'-0001',
-        'amount_paid' => 2930,
+        'amount_paid' => null,
     ]);
 });
 
@@ -185,7 +186,7 @@ test('creating a client sheet requires both names', function () {
 test('agent can update a sheet, and clearing a row removes it', function () {
     $client = ImmigrationClient::factory()->create(['last_name' => 'Original']);
     ImmigrationClientDocument::factory()->for($client, 'client')->create(['document_type' => 'crtv']);
-    ImmigrationClientExtension::factory()->for($client, 'client')->create(['sequence' => 1]);
+    ImmigrationClientExtension::factory()->for($client, 'client')->create(['sequence' => 1, 'amount_paid' => null]);
 
     $this->actingAs(admin())->get("/admin/client-sheets/{$client->id}/edit")->assertStatus(200);
 
@@ -766,19 +767,21 @@ test('the extension ledger carries the price list so rows can price themselves, 
     // A saved row is marked as already paid, so it is never re-priced.
     expect($html)->toContain('\u0022paid\u0022:\u00223000.00\u0022,\u0022refund\u0022:\u0022\u0022,\u0022details\u0022:\u0022Paid at the counter\u0022,\u0022manual\u0022:true');
 
-    // Whatever is typed is what is saved.
+    // The cost typed is what is saved; an Amount Paid sent with the form is ignored (the cashier records it).
     $this->actingAs($admin)->put(route('admin.client-sheets.update', $sheet), [
         'last_name' => 'Smith', 'given_name' => 'John', 'passport_number' => 'GB1234567', 'then' => 'stay',
         'extensions' => [
-            1 => ['extension_date' => '2026-01-10', 'amount_paid' => 3000, 'details' => 'Paid at the counter'],
-            2 => ['extension_date' => '2026-03-10', 'amount_paid' => 5100, 'details' => '2nd Extension, 1 month (express)'],
+            1 => ['extension_date' => '2026-01-10', 'details' => 'Paid at the counter'],
+            2 => ['extension_date' => '2026-03-10', 'estimated_cost' => 5100, 'amount_paid' => 5100, 'details' => '2nd Extension, 1 month (express)'],
         ],
     ])->assertSessionHasNoErrors();
 
-    expect((float) $sheet->fresh()->extensionAt(2)->amount_paid)->toBe(5100.0);
+    expect((float) $sheet->fresh()->extensionAt(2)->estimated_cost)->toBe(5100.0)
+        ->and($sheet->fresh()->extensionAt(2)->amount_paid)->toBeNull()
+        ->and((float) $sheet->fresh()->extensionAt(1)->amount_paid)->toBe(3000.0);
 });
 
-test('saving a new extension moves the visa expiry on and clears the expired and penalty marks', function () {
+test('a new extension paid at the cashier moves the visa expiry on and clears the expired and penalty marks', function () {
     $admin = admin();
     $sheet = ImmigrationClient::create([
         'last_name' => 'Smith', 'given_name' => 'John', 'passport_number' => 'GB1234567',
@@ -789,11 +792,13 @@ test('saving a new extension moves the visa expiry on and clears the expired and
         'last_name' => 'Smith', 'given_name' => 'John', 'passport_number' => 'GB1234567', 'visa_expiry_date' => $expiry, 'then' => 'stay',
         'extensions' => $extensions,
     ] + $flags);
-    $first = ['extension_date' => '2026-09-11', 'amount_paid' => 2930];
+    $first = ['extension_date' => '2026-09-11', 'estimated_cost' => 2930];
 
-    // The 2nd extension (2 months) is added: the visa runs two months past its old expiry.
-    $save([1 => $first, 2 => ['extension_date' => '2026-10-15', 'amount_paid' => 6610, 'duration' => '2 months']])
-        ->assertSessionHas('success', fn ($message) => str_contains($message, 'The visa is now valid until December 10, 2026.'));
+    // The 2nd extension (2 months) is added: it waits for the cashier, then the visa runs two months past its old expiry.
+    $save([1 => $first, 2 => ['extension_date' => '2026-10-15', 'estimated_cost' => 6610, 'duration' => '2 months']])
+        ->assertSessionHas('success', fn ($message) => str_contains($message, 'once the cashier records a payment'));
+    expect($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2026-10-10');
+    cashierPays($sheet->fresh()->extensionAt(2), 6610);
 
     $sheet->refresh();
     expect($sheet->visa_expiry_date->toDateString())->toBe('2026-12-10')
@@ -802,33 +807,34 @@ test('saving a new extension moves the visa expiry on and clears the expired and
         ->and($sheet->extensionAt(2)->duration)->toBe('2 months');
 
     // Saving again, or editing a row already on file, does not extend it twice.
-    $save([1 => $first, 2 => ['extension_date' => '2026-10-15', 'amount_paid' => 6000, 'duration' => '2 months']], '2026-12-10', []);
+    $save([1 => $first, 2 => ['extension_date' => '2026-10-15', 'estimated_cost' => 6610, 'duration' => '2 months']], '2026-12-10', []);
     expect($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2026-12-10');
 
-    // A date typed into step 2 wins over the one the new extension would give.
+    // A date typed into step 2 wins over the one the new extension would give, even once it is paid.
     $save([
-        1 => $first, 2 => ['extension_date' => '2026-10-15', 'amount_paid' => 6000],
-        3 => ['extension_date' => '2026-12-01', 'amount_paid' => 2730, 'duration' => '2 months'],
+        1 => $first, 2 => ['extension_date' => '2026-10-15', 'estimated_cost' => 6610],
+        3 => ['extension_date' => '2026-12-01', 'estimated_cost' => 2730, 'duration' => '2 months'],
     ], '2027-01-31', []);
+    cashierPays($sheet->fresh()->extensionAt(3), 2730);
     expect($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2027-01-31');
 });
 
 test('a ledger row keeps its estimated cost apart from what was paid, with the A.R. balance and total worked out', function () {
     $admin = admin();
     $sheet = ImmigrationClient::create(['last_name' => 'Smith', 'given_name' => 'John', 'passport_number' => 'GB1234567']);
-    $save = fn (array $row, array $payment = []) => $this->actingAs($admin)->put(route('admin.client-sheets.update', $sheet), [
+    $save = fn (array $row) => $this->actingAs($admin)->put(route('admin.client-sheets.update', $sheet), [
         'last_name' => 'Smith', 'given_name' => 'John', 'passport_number' => 'GB1234567', 'then' => 'stay',
-        'extensions' => [1 => $row], 'extension_payment' => $payment,
+        'extensions' => [1 => $row],
     ])->assertSessionHasNoErrors();
 
-    // Paid in full: an empty Amount Paid takes the estimated cost.
-    $save(['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'duration' => '29 days'], ['payment_type' => 'full']);
+    // Nothing paid until the cashier takes it.
+    $save(['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'duration' => '29 days']);
     $row = $sheet->fresh()->extensionAt(1);
-    expect((float) $row->estimated_cost)->toBe(2930.0)->and((float) $row->amount_paid)->toBe(2930.0)
-        ->and($row->balance())->toBe(0.0)->and($row->netAmount())->toBe(2930.0);
+    expect((float) $row->estimated_cost)->toBe(2930.0)->and($row->amount_paid)->toBeNull()->and($row->balance())->toBe(2930.0);
 
-    // A part payment leaves a balance; a refund comes off the total.
-    $save(['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'amount_paid' => 2000, 'refund' => 500]);
+    // A part payment at the cashier leaves a balance; a refund comes off the total.
+    cashierPays($row, 2000);
+    $save(['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'refund' => 500]);
     $row = $sheet->fresh()->extensionAt(1);
     expect($row->balance())->toBe(930.0)->and($row->netAmount())->toBe(1500.0)->and((float) $row->amount_received)->toBe(2000.0);
 
@@ -842,10 +848,12 @@ test('a first extension with no expiry on file runs from its own date', function
 
     $this->actingAs($admin)->post(route('admin.client-sheets.store'), [
         'last_name' => 'Lee', 'given_name' => 'Min', 'passport_number' => 'M7654321', 'then' => 'stay',
-        'extensions' => [1 => ['extension_date' => '2026-10-15', 'amount_paid' => 2930, 'duration' => '29 days']],
+        'extensions' => [1 => ['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'duration' => '29 days']],
     ])->assertSessionHasNoErrors();
 
-    expect(ImmigrationClient::where('passport_number', 'M7654321')->first()->visa_expiry_date->toDateString())->toBe('2026-11-13');
+    $sheet = ImmigrationClient::where('passport_number', 'M7654321')->first();
+    cashierPays($sheet->extensionAt(1), 2930);
+    expect($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2026-11-13');
 });
 
 test('the client sheet prints the BI extension of stay forms, filled from the sheet', function () {
@@ -945,15 +953,17 @@ test('the Cases page lists the client folders, and filters them by service', fun
         ->assertSee('Case Overstay')->assertDontSee('Case Spouse');
 });
 
-test('a new ledger row left without a date is dated today, so it still moves the visa on', function () {
+test('a new ledger row left without a date is dated today, so it still moves the visa on once paid', function () {
     $this->travelTo('2026-10-20 10:00:00');
 
     $this->actingAs(admin())->post(route('admin.client-sheets.store'), [
         'last_name' => 'Bungque', 'given_name' => 'Christian', 'passport_number' => 'P5551234', 'visa_expiry_date' => '2026-10-21', 'then' => 'stay',
-        'extensions' => [1 => ['soa_or_number' => '2311', 'amount_paid' => 5080, 'duration' => '29 days']],
-    ])->assertSessionHas('success', fn ($message) => str_contains($message, 'The visa is now valid until November 19, 2026.'));
+        'extensions' => [1 => ['soa_or_number' => '2311', 'estimated_cost' => 5080, 'duration' => '29 days']],
+    ])->assertSessionHas('success', fn ($message) => str_contains($message, 'once the cashier records a payment'));
 
     $sheet = ImmigrationClient::where('passport_number', 'P5551234')->first();
+    cashierPays($sheet->extensionAt(1), 5080);
+    $sheet->refresh();
     expect($sheet->extensionAt(1)->extension_date->toDateString())->toBe('2026-10-20')
         ->and($sheet->visa_expiry_date->toDateString())->toBe('2026-11-19');
 });
@@ -990,3 +1000,10 @@ test('a long address on a sheet is kept in full on the client record', function 
     $sheet = ImmigrationClient::where('passport_number', 'P9990001')->first();
     expect(strlen($address))->toBeGreaterThan(255)->and($sheet->user->address)->toBe(trim($address));
 });
+
+/** The cashier takes a payment on an approved ledger row (what the cashier's page records). */
+function cashierPays(ImmigrationClientExtension $row, float $amount): void
+{
+    app(ImmigrationExtensionPaymentRecorder::class)
+        ->record($row->fresh(), ['amount' => $amount, 'method' => 'cash'], User::factory()->create(['role' => 'cashier']));
+}

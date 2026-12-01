@@ -9,6 +9,9 @@ use App\Models\ImmigrationStatusChange;
 use App\Models\User;
 use App\Support\CaseProgress;
 
+// These tests are about the status; the cashier gate is tested in ImmigrationCaseCashierTest.
+beforeEach(fn () => immigrationCasesArePaid());
+
 function statusOfficer(): User
 {
     return User::factory()->create(['role' => 'admin']);

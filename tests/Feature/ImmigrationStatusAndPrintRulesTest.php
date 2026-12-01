@@ -6,6 +6,9 @@ use App\Models\ImmigrationPetition;
 use App\Models\User;
 use Illuminate\Support\Facades\Notification;
 
+// These tests are about the status; the cashier gate is tested in ImmigrationCaseCashierTest.
+beforeEach(fn () => immigrationCasesArePaid());
+
 /**
  * The status dropdown (free when returned, locked while waiting or released, Approved locks for agents), the last
  * step of the file (Send for admin approval, filled forms once approved), the print gate on the filled forms and the blank

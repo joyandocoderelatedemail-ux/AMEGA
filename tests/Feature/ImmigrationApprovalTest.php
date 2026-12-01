@@ -109,12 +109,12 @@ test('Save and print by an admin goes straight to the form', function () {
     expect($response->headers->get('Location'))->toContain('/petition/ecc/form');
 });
 
-test('an admin approves with an acknowledgement, and the agent can then print and file it', function () {
+test('an admin approves with an acknowledgement, and the agent can then print it, and file it once the cashier is paid', function () {
     Notification::fake();
     $admin = approvalAdmin();
     $agent = approvalAgent();
     $sheet = approvalSheet();
-    saveEcc($this, $agent, $sheet);
+    saveEcc($this, $agent, $sheet, ['fee' => 2000]);
     $case = $sheet->fresh()->openPetition('ecc');
 
     $this->actingAs($admin)->get(route('admin.immigration-approvals.index'))->assertOk()
@@ -133,6 +133,12 @@ test('an admin approves with an acknowledgement, and the agent can then print an
     expect($case->approval_status)->toBe('approved')->and($case->reviewed_by)->toBe($admin->id)->and($case->reviewed_at)->not->toBeNull();
 
     $this->actingAs($agent)->get(route('admin.client-sheets.petition-form', [$sheet, 'ecc', 'case' => $case->id]))->assertOk();
+
+    // Filed with the BI only after the cashier takes a payment.
+    $this->actingAs($agent)->post(route('admin.immigration.cases.status', ['ecc', $case->id]), ['remark' => 'Test remark', 'status' => 'submitted'])
+        ->assertSessionHas('error', fn (string $m) => str_contains($m, 'no payment recorded at the cashier'));
+    $this->actingAs(User::factory()->create(['role' => 'cashier']))->post(route('cashier.immigration.cases.store', ['ecc', $case->id]), ['amount' => 500, 'method' => 'cash', 'cashier_acknowledged' => 1])
+        ->assertSessionHas('success');
     $this->actingAs($agent)->post(route('admin.immigration.cases.status', ['ecc', $case->id]), ['remark' => 'Test remark', 'status' => 'submitted'])->assertSessionHas('success');
     expect($case->fresh()->workflow_status)->toBe('submitted');
 
@@ -174,62 +180,27 @@ test('the Cases list and the folder show a case waiting for the admin', function
         ->assertSee('Waiting for the admin to approve this file.');
 });
 
-test('the payment option records full, a downpayment, terms or nothing, against the fee', function () {
-    $admin = approvalAdmin();
-    $sheet = approvalSheet();
-    $save = fn (array $petition) => saveEcc($this, $admin, $sheet, $petition);
-    $case = fn () => $sheet->fresh()->openPetition('ecc');
-
-    $save(['fee' => '5000', 'payment_type' => 'full'])->assertSessionHasNoErrors();
-    expect($case()->payment_type)->toBe('full')->and((float) $case()->amount_paid)->toBe(5000.0)->and($case()->paymentBalance())->toBe(0.0)->and($case()->paymentLabel())->toBe('Full payment');
-
-    $save(['fee' => '5000', 'payment_type' => 'downpayment', 'amount_paid' => '1500'])->assertSessionHasNoErrors();
-    expect($case()->payment_type)->toBe('downpayment')->and((float) $case()->amount_paid)->toBe(1500.0)->and($case()->paymentBalance())->toBe(3500.0)->and($case()->terms_count)->toBeNull();
-
-    $save(['fee' => '6000', 'payment_type' => 'terms', 'amount_paid' => '2000', 'terms_count' => '3'])->assertSessionHasNoErrors();
-    expect($case()->payment_type)->toBe('terms')->and($case()->terms_count)->toBe(3)->and($case()->paymentBalance())->toBe(4000.0);
-
-    $save(['fee' => '6000', 'payment_type' => 'none', 'amount_paid' => '999', 'terms_count' => '4'])->assertSessionHasNoErrors();
-    expect($case()->payment_type)->toBe('none')->and((float) $case()->amount_paid)->toBe(0.0)->and($case()->terms_count)->toBeNull();
-
-    // The case form shows the options and what is on file.
-    $this->actingAs($admin)->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'ecc']))->assertOk()
-        ->assertSee('Payment option')->assertSee('Full payment')->assertSee('Downpayment')->assertSee('Terms')->assertSee('No payment')
-        ->assertSee('name="petition[payment_type]"', false)->assertSee('name="petition[terms_count]"', false);
-});
-
-test('the payment option is checked against the fee', function () {
-    $admin = approvalAdmin();
-    $sheet = approvalSheet();
-    $save = fn (array $petition) => saveEcc($this, $admin, $sheet, $petition);
-
-    $save(['payment_type' => 'full'])->assertSessionHasErrors('petition.payment_type');
-    $save(['fee' => '1000', 'payment_type' => 'downpayment'])->assertSessionHasErrors('petition.amount_paid');
-    $save(['fee' => '1000', 'payment_type' => 'downpayment', 'amount_paid' => '1500'])->assertSessionHasErrors('petition.amount_paid');
-    $save(['fee' => '1000', 'payment_type' => 'terms', 'amount_paid' => '100'])->assertSessionHasErrors('petition.terms_count');
-    $save(['fee' => '1000', 'payment_type' => 'terms', 'amount_paid' => '100', 'terms_count' => '1'])->assertSessionHasErrors('petition.terms_count');
-    $save(['fee' => '1000', 'payment_type' => 'bogus'])->assertSessionHasErrors('petition.payment_type');
-    $save(['payment_type' => 'none'])->assertSessionHasNoErrors();
-    expect($sheet->fresh()->petitions)->toHaveCount(1);
-});
-
-test('every kind of case takes the payment option', function () {
+test('every kind of case takes its fee only: a payment option or amount sent with the form is ignored', function () {
     $admin = approvalAdmin();
     $sheet = approvalSheet();
     $put = fn (array $payload) => $this->actingAs($admin)->put(route('admin.client-sheets.update', $sheet), ['last_name' => 'Kim', 'given_name' => 'Minjun'] + $payload)->assertSessionHasNoErrors();
-    $payment = ['fee' => '8000', 'payment_type' => 'downpayment', 'amount_paid' => '2000'];
+    $payment = ['fee' => '8000', 'payment_type' => 'full', 'amount_paid' => '8000', 'terms_count' => '3'];
 
     $put(['service' => 'visa_overstaying', 'overstay' => ['expired_on' => '2026-09-01'] + $payment]);
     $put(['service' => 're_stamping_amendment', 'restamping' => ['applications' => ['transfer']] + $payment]);
     $put(['service' => '13a_spouse', 'petition' => ['details' => ['spouse_name' => 'Maria']] + $payment]);
 
-    expect($sheet->fresh()->overstays->first()->payment_type)->toBe('downpayment')
-        ->and($sheet->fresh()->restampings->first()->paymentBalance())->toBe(6000.0)
-        ->and($sheet->fresh()->openPetition('spouse')->payment_type)->toBe('downpayment')
-        ->and($sheet->fresh()->overstays->first()->approval_status)->toBe('approved');
+    foreach ([$sheet->fresh()->overstays->first(), $sheet->fresh()->restampings->first(), $sheet->fresh()->openPetition('spouse')] as $case) {
+        expect((float) $case->fee)->toBe(8000.0)->and($case->amount_paid)->toBeNull()->and($case->payment_type)->toBeNull()
+            ->and($case->paymentBalance())->toBe(8000.0)->and($case->approval_status)->toBe('approved');
+    }
+
+    // The form says the client pays at the cashier, and has no payment fields.
+    $this->actingAs($admin)->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => '13a_spouse']))->assertOk()
+        ->assertSee('the client pays at the cashier')->assertDontSee('name="petition[payment_type]"', false)->assertDontSee('name="petition[amount_paid]"', false);
 });
 
-test('a Visa Extension an agent adds waits for the admin, and the visa moves on when it is approved', function () {
+test('a Visa Extension an agent adds waits for the admin, and the visa moves on once it is approved and paid at the cashier', function () {
     Notification::fake();
     $admin = approvalAdmin();
     $agent = approvalAgent();
@@ -237,12 +208,12 @@ test('a Visa Extension an agent adds waits for the admin, and the visa moves on 
 
     $this->actingAs($agent)->put(route('admin.client-sheets.update', $sheet), [
         'last_name' => 'Kim', 'given_name' => 'Minjun', 'visa_expiry_date' => '2026-10-21', 'acknowledgement_required' => 1, 'acknowledged' => 1, 'then' => 'stay',
+        // An Amount Paid sent with the form is ignored: the cashier records the money.
         'extensions' => [1 => ['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'amount_paid' => 1000, 'duration' => '29 days']],
-        'extension_payment' => ['payment_type' => 'downpayment'],
-    ])->assertSessionHas('success', fn (string $m) => str_contains($m, 'Sent to the admin for approval.') && str_contains($m, 'The visa moves on once the admin approves the extension.'));
+    ])->assertSessionHas('success', fn (string $m) => str_contains($m, 'Sent to the admin for approval.') && str_contains($m, 'The visa moves on once the admin approves the extension and the cashier records a payment.'));
 
     $row = $sheet->fresh()->extensionAt(1);
-    expect($row->approval_status)->toBe('pending')->and($row->payment_type)->toBe('downpayment')->and((float) $row->amount_received)->toBe(1000.0)
+    expect($row->approval_status)->toBe('pending')->and($row->amount_paid)->toBeNull()
         ->and($row->visa_extended_at)->toBeNull()->and($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2026-10-21');
     Notification::assertSentTo($admin, ImmigrationApprovalRequestedNotification::class);
 
@@ -250,11 +221,15 @@ test('a Visa Extension an agent adds waits for the admin, and the visa moves on 
     $this->actingAs($agent)->get(route('admin.client-sheets.bi-form', [$sheet, 'cgaf']))->assertRedirect();
     $this->actingAs($admin)->get(route('admin.client-sheets.bi-form', [$sheet, 'cgaf']))->assertOk();
 
-    $this->actingAs($admin)->get(route('admin.immigration-approvals.index'))->assertOk()->assertSee('Visa Extension')->assertSee('Minjun Kim')->assertSee('Downpayment');
+    $this->actingAs($admin)->get(route('admin.immigration-approvals.index'))->assertOk()->assertSee('Visa Extension')->assertSee('Minjun Kim');
     $this->actingAs($admin)->post(route('admin.immigration-approvals.approve', ['extensions', $sheet->id]), ['admin_acknowledged' => 1])
-        ->assertSessionHas('success', fn (string $m) => str_contains($m, 'The visa is now valid until November 19, 2026.'));
+        ->assertSessionHas('success', fn (string $m) => str_contains($m, 'goes to the cashier'));
+    expect($sheet->fresh()->extensionAt(1)->approval_status)->toBe('approved')->and($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2026-10-21');
 
-    expect($sheet->fresh()->extensionAt(1)->approval_status)->toBe('approved')->and($sheet->fresh()->extensionAt(1)->visa_extended_at)->not->toBeNull()
+    // The cashier's first payment renews it.
+    $this->actingAs(User::factory()->create(['role' => 'cashier']))->post(route('cashier.immigration.store', $sheet->fresh()->extensionAt(1)->id), ['amount' => 1000, 'method' => 'cash', 'cashier_acknowledged' => 1])
+        ->assertSessionHas('success', fn (string $m) => str_contains($m, 'renewed until November 19, 2026'));
+    expect($sheet->fresh()->extensionAt(1)->visa_extended_at)->not->toBeNull()
         ->and($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2026-11-19');
 
     // Approving again moves nothing.
@@ -263,12 +238,12 @@ test('a Visa Extension an agent adds waits for the admin, and the visa moves on 
     $this->actingAs($agent)->get(route('admin.client-sheets.bi-form', [$sheet, 'cgaf']))->assertOk();
 });
 
-test('a returned Visa Extension goes back to the agent, and an admin adding one moves the visa at once', function () {
+test('a returned Visa Extension goes back to the agent, and an admin adding one approves it at once', function () {
     Notification::fake();
     $admin = approvalAdmin();
     $agent = approvalAgent();
     $sheet = approvalSheet();
-    $row = ['extension_date' => '2026-10-15', 'amount_paid' => 2930, 'duration' => '29 days'];
+    $row = ['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'duration' => '29 days'];
     $payload = fn () => ['last_name' => 'Kim', 'given_name' => 'Minjun', 'visa_expiry_date' => $sheet->fresh()->visa_expiry_date->toDateString(), 'then' => 'stay', 'extensions' => [1 => $row]];
 
     $this->actingAs($agent)->put(route('admin.client-sheets.update', $sheet), $payload());
@@ -280,14 +255,14 @@ test('a returned Visa Extension goes back to the agent, and an admin adding one 
     $other = approvalSheet();
     $this->actingAs($admin)->put(route('admin.client-sheets.update', $other), [
         'last_name' => 'Kim', 'given_name' => 'Minjun', 'visa_expiry_date' => '2026-10-21', 'then' => 'stay', 'extensions' => [1 => $row],
-    ])->assertSessionHas('success', fn (string $m) => str_contains($m, 'The visa is now valid until November 19, 2026.'));
+    ])->assertSessionHas('success', fn (string $m) => str_contains($m, 'once the cashier records a payment'));
     expect($other->fresh()->extensionAt(1)->approval_status)->toBe('approved');
 });
 
 test('cases saved before approvals existed are not held up', function () {
     $agent = approvalAgent();
     $sheet = approvalSheet();
-    $case = ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'ecc', 'details' => []]);
+    $case = ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'ecc', 'details' => [], 'fee' => 1000, 'amount_paid' => 1000]);
 
     expect($case->approval_status)->toBeNull()->and($case->isCleared())->toBeTrue();
     $this->actingAs($agent)->get(route('admin.client-sheets.petition-form', [$sheet, 'ecc', 'case' => $case->id]))->assertOk();
@@ -436,4 +411,59 @@ test('the ECC form and checklist go back to the one-page preview of the applicat
         $this->actingAs(approvalAdmin())->get(route('admin.client-sheets.'.$name, ['clientSheet' => $sheet, 'type' => 'ecc', 'case' => $case->id]))->assertOk()
             ->assertSee('Back to the application')->assertSee(e($preview), false)->assertDontSee('Back to the client sheet');
     }
+});
+
+/** An admin's own Visa Extension row: approved on the spot. */
+function approvedLedgerRow(object $test, User $admin, ImmigrationClient $sheet): void
+{
+    $test->actingAs($admin)->put(route('admin.client-sheets.update', $sheet), [
+        'last_name' => 'Kim', 'given_name' => 'Minjun', 'visa_expiry_date' => '2026-10-21', 'acknowledgement_required' => 1, 'acknowledged' => 1, 'then' => 'stay',
+        'extensions' => [1 => ['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'duration' => '29 days']],
+    ]);
+    expect($sheet->fresh()->extensionAt(1)->approval_status)->toBe('approved');
+}
+
+test('an agent cannot erase an approved Visa Extension row by clearing it; an admin can', function () {
+    Notification::fake();
+    $admin = approvalAdmin();
+    $sheet = approvalSheet();
+    approvedLedgerRow($this, $admin, $sheet);
+    $blank = ['last_name' => 'Kim', 'given_name' => 'Minjun', 'visa_expiry_date' => '2026-11-19', 'acknowledgement_required' => 1, 'acknowledged' => 1, 'then' => 'stay',
+        'extensions' => [1 => ['extension_date' => '', 'details' => '', 'estimated_cost' => '', 'amount_paid' => '', 'refund' => '']]];
+
+    $this->actingAs(approvalAgent())->put(route('admin.client-sheets.update', $sheet), $blank)
+        ->assertSessionHas('error', fn (string $m) => str_contains($m, 'row 1 is approved'));
+    expect($sheet->fresh()->extensionAt(1)->exists)->toBeTrue();
+
+    $this->actingAs($admin)->put(route('admin.client-sheets.update', $sheet), $blank)->assertSessionHasNoErrors();
+    expect($sheet->fresh()->extensionAt(1)->exists)->toBeFalse();
+});
+
+test('an agent changing the refund of an approved Visa Extension row sends it back to the admin', function () {
+    Notification::fake();
+    $admin = approvalAdmin();
+    $sheet = approvalSheet();
+    approvedLedgerRow($this, $admin, $sheet);
+
+    $this->actingAs(approvalAgent())->put(route('admin.client-sheets.update', $sheet), [
+        'last_name' => 'Kim', 'given_name' => 'Minjun', 'visa_expiry_date' => '2026-11-19', 'acknowledgement_required' => 1, 'acknowledged' => 1, 'then' => 'stay',
+        'extensions' => [1 => ['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'refund' => 500]],
+    ])->assertSessionHas('success', fn (string $m) => str_contains($m, 'Sent to the admin for approval.'));
+
+    expect($sheet->fresh()->extensionAt(1)->approval_status)->toBe('pending');
+    Notification::assertSentTo($admin, ImmigrationApprovalRequestedNotification::class);
+});
+
+test('a save naming a case that is not in the folder is refused, and the approved case stays locked', function () {
+    Notification::fake();
+    $admin = approvalAdmin();
+    $sheet = approvalSheet();
+    saveEcc($this, $admin, $sheet, ['fee' => 1000]);
+    $case = $sheet->fresh()->petitions->first();
+    expect($case->approval_status)->toBe('approved');
+
+    saveEcc($this, approvalAgent(), $sheet, ['fee' => 5], ['case_id' => 999999])
+        ->assertSessionHas('error', fn (string $m) => str_contains($m, 'not in this client'));
+
+    expect($case->fresh()->approval_status)->toBe('approved')->and((float) $case->fresh()->fee)->toBe(1000.0);
 });

@@ -156,7 +156,7 @@
         str_starts_with($firstError, 'documents.acr_icard') => 3,
         str_starts_with($firstError, 'documents.crtv') => 4,
         str_starts_with($firstError, 'documents.annual_report') => 5,
-        $ledgerStep && (str_starts_with($firstError, 'extensions') || str_starts_with($firstError, 'extension_payment')) => $ledgerStep,
+        $ledgerStep && str_starts_with($firstError, 'extensions') => $ledgerStep,
         $firstError === 'acknowledged' => $saveStep,
         str_starts_with($firstError, 'notes') => $saveStep,
         default => 1,
@@ -510,7 +510,7 @@
         for ($sequence = 1; $sequence <= ImmigrationClient::LEDGER_ROWS; $sequence++) {
             $row = $client->exists ? $client->extensionAt($sequence) : null;
             $cost = old("extensions.$sequence.estimated_cost", $row?->estimated_cost);
-            $paid = old("extensions.$sequence.amount_paid", $row?->amount_paid);
+            $paid = $row?->amount_paid; // the cashier's, never typed here
             $refund = old("extensions.$sequence.refund", $row?->refund);
             $ledgerRows[$sequence] = [
                 'cost' => $cost === null ? '' : (string) $cost,
@@ -568,7 +568,7 @@
             <div x-show="newExpiry()" x-cloak class="w-full flex items-start gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
                 <i data-lucide="calendar-check" class="w-4 h-4 shrink-0 mt-0.5"></i>
                 <span>
-                    When you save, the visa moves to <strong x-text="newExpiry()"></strong> and the expired / penalty marks are cleared.
+                    Once the admin approves it and the cashier records a payment, the visa moves to <strong x-text="newExpiry()"></strong> and the expired / penalty marks are cleared.
                     <span class="text-emerald-700/80">Change the expiry in step 2 yourself to keep your own date.</span>
                 </span>
             </div>
@@ -630,10 +630,9 @@
                                     </p>
                                 </template>
                             </td>
-                            <td class="py-1.5 px-2 w-28">
-                                <input type="number" step="0.01" min="0" name="extensions[{{ $sequence }}][amount_paid]" aria-label="Amount paid, row {{ $sequence }}"
-                                       x-model="rows[{{ $sequence }}].paid" @input="rows[{{ $sequence }}].active = true" class="{{ $cell }}">
-                            </td>
+                            {{-- Recorded by the cashier, never typed here --}}
+                            <td class="py-1.5 px-2 pt-3 w-28 text-xs font-semibold tabular-nums whitespace-nowrap text-emerald-700"
+                                x-text="rows[{{ $sequence }}].paid !== '' && rows[{{ $sequence }}].paid !== null ? '₱' + money(rows[{{ $sequence }}].paid) : ''"></td>
                             {{-- Worked out: what the client still owes on the row --}}
                             <td class="py-1.5 px-2 pt-3 text-xs font-semibold tabular-nums whitespace-nowrap"
                                 :class="balance({{ $sequence }}) > 0 ? 'text-amber-700' : 'text-dark/70'"
@@ -684,33 +683,15 @@
                 @if ($waitingRow->isReturned())
                     returned by the admin{{ $waitingRow->review_note ? ': '.$waitingRow->review_note : '' }}. Correct it and save to send it again.
                 @else
-                    waiting for the admin to approve it. The visa moves on once it is approved.
+                    waiting for the admin to approve it. The visa moves on once it is approved and the cashier records a payment.
                 @endif
             </div>
         @endforeach
 
-        {{-- How the extension(s) added in this save are paid --}}
-        <div class="rounded-2xl border border-gray-200 p-4 space-y-3" x-data="{ type: @js(old('extension_payment.payment_type', 'none')) }">
-            <span class="{{ $label }}">Payment for the extension(s) added now</span>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Payment option">
-                @foreach (\App\Models\ImmigrationPetition::PAYMENT_TYPES as $paymentKey => $paymentText)
-                    <label class="flex items-center gap-2 px-3 py-2.5 rounded-xl border bg-gray-50 cursor-pointer text-xs font-semibold transition-colors"
-                           :class="type === '{{ $paymentKey }}' ? 'border-primary bg-primary/5 text-primary' : 'border-gray-200 text-dark hover:border-primary'">
-                        <input type="radio" name="extension_payment[payment_type]" value="{{ $paymentKey }}" x-model="type" class="text-primary">
-                        {{ $paymentText }}
-                    </label>
-                @endforeach
-            </div>
-            @error('extension_payment.payment_type') <p class="text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
-            <div x-show="type === 'terms'" style="display: none" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                    <label class="{{ $label }}">Number of terms</label>
-                    <input type="number" min="2" max="36" name="extension_payment[terms_count]" value="{{ old('extension_payment.terms_count') }}" placeholder="e.g. 3" class="{{ $field }}">
-                    @error('extension_payment.terms_count') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
-                </div>
-            </div>
-            <p x-show="type === 'downpayment' || type === 'terms'" style="display: none" class="text-[11px] text-dark/50">Type what the client paid in each row's Amount Paid; the A.R. Balance shows what is still owed.</p>
-            <p x-show="type === 'full'" style="display: none" class="text-[11px] text-dark/50">Full payment fills an empty Amount Paid with the row's Estimated Cost.</p>
+        {{-- Money is taken at the cashier only: the Amount Paid column shows what the cashier recorded. --}}
+        <div class="flex items-start gap-2 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-dark/70">
+            <i data-lucide="landmark" class="w-4 h-4 shrink-0 mt-0.5"></i>
+            <span>Enter the Estimated Cost only. Once the admin approves the extension, the client pays at the cashier; the Amount Paid column fills in from the cashier's payments, and the first payment renews the visa.</span>
         </div>
     </section>
 

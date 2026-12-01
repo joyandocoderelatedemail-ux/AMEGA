@@ -2,9 +2,12 @@
 
 namespace App\Models\Concerns;
 
+use App\Models\ImmigrationCasePayment;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+
 /**
  * How the client pays for a counter case: in full, a downpayment, in terms, or nothing yet.
- * The fee is typed in; what has come in is recorded beside it, so the balance can be shown.
+ * The fee is typed in by the agent; what has come in is recorded by the cashier, so the balance can be shown.
  */
 trait HasPaymentOption
 {
@@ -26,26 +29,30 @@ trait HasPaymentOption
         return $this->fee === null ? null : max(0.0, (float) $this->fee - (float) $this->amount_paid);
     }
 
-    /**
-     * The payment columns for what the form sent: full takes the whole fee, no payment takes
-     * nothing, a downpayment and terms keep the amount typed (and the number of terms).
-     *
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
-    public static function paymentFrom(array $data): array
+    /** The cashier's payments on this case, oldest first. */
+    public function payments(): MorphMany
     {
-        $type = $data['payment_type'] ?? null;
+        return $this->morphMany(ImmigrationCasePayment::class, 'payable')->oldest('received_at');
+    }
 
-        if (! array_key_exists((string) $type, self::PAYMENT_TYPES)) {
-            return ['payment_type' => null, 'amount_paid' => null, 'terms_count' => null];
+    /**
+     * Whether nothing has been paid on the case yet: it goes to the BI (Submitted onwards, or released)
+     * only once the cashier has recorded a payment, and the cashier takes one only against a fee.
+     */
+    public function awaitsCashier(): bool
+    {
+        return (float) $this->amount_paid <= 0;
+    }
+
+    /** Why the case cannot go to the BI yet for want of a payment, or null. $doing reads as "marked Submitted". */
+    public function cashierBlocker(string $doing): ?string
+    {
+        if (! $this->awaitsCashier()) {
+            return null;
         }
 
-        return match ($type) {
-            'full' => ['payment_type' => $type, 'amount_paid' => $data['fee'] ?? 0, 'terms_count' => null],
-            'none' => ['payment_type' => $type, 'amount_paid' => 0, 'terms_count' => null],
-            'downpayment' => ['payment_type' => $type, 'amount_paid' => $data['amount_paid'] ?? 0, 'terms_count' => null],
-            default => ['payment_type' => $type, 'amount_paid' => $data['amount_paid'] ?? 0, 'terms_count' => $data['terms_count'] ?? null],
-        };
+        return (float) $this->fee <= 0
+            ? "It has no fee yet, so it cannot be {$doing}. Enter the fee and save; once the admin approves it, the client pays at the cashier."
+            : "It has no payment recorded at the cashier yet, so it cannot be {$doing}. The client pays at the cashier first.";
     }
 }

@@ -2,6 +2,9 @@
 
 use App\Models\Airline;
 use App\Models\Concerns\NeedsAdminApproval;
+use App\Models\ImmigrationOverstay;
+use App\Models\ImmigrationPetition;
+use App\Models\ImmigrationRestamping;
 use App\Models\SrrvApplication;
 use App\Models\SrrvRenewal;
 use App\Models\User;
@@ -182,4 +185,19 @@ function staffWith(string $role, array $extra, ?array $allowedPages = null): Use
     $user->forceFill(['permissions' => [...Permissions::fromLegacy($role, $allowedPages), ...$extra]])->save();
 
     return $user->refresh();
+}
+
+/**
+ * For tests about a case's status, not its money: every immigration case created from now on in this test
+ * starts with a fee the cashier has been paid, so the cashier gate (no BI status before a payment) stays out
+ * of the way. Call it in a beforeEach; the gate itself is tested in ImmigrationCaseCashierTest.
+ */
+function immigrationCasesArePaid(): void
+{
+    foreach ([ImmigrationPetition::class, ImmigrationOverstay::class, ImmigrationRestamping::class] as $model) {
+        $model::creating(function ($case): void {
+            $case->fee ??= 1000;
+            $case->amount_paid ??= $case->fee;
+        });
+    }
 }

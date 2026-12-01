@@ -15,7 +15,8 @@ class VisaExtensionService
 {
     /**
      * Move the client's visa on for these rows, in ledger order. A row the visa was already moved
-     * for is skipped, so approving a row later never moves it twice.
+     * for is skipped, so approving a row later never moves it twice; so is one not yet approved or
+     * not yet paid, which moves the visa when the cashier records its first payment.
      *
      * @param  iterable<ImmigrationClientExtension>  $rows
      * @return Carbon|null the new expiry, or null when no row moved the visa
@@ -26,7 +27,9 @@ class VisaExtensionService
         $moved = [];
 
         foreach (collect($rows)->sortBy('sequence') as $extension) {
-            if (! $allowed || $extension->extension_date === null || $extension->visa_extended_at !== null) {
+            // Renewed only once the row is approved and paid (any payment): approve first, then the cashier collects.
+            if (! $allowed || $extension->extension_date === null || $extension->visa_extended_at !== null
+                || ! $extension->isCleared() || (float) $extension->amount_paid <= 0) {
                 continue;
             }
 

@@ -715,8 +715,13 @@ Route::middleware(['auth', 'cashier'])->prefix('cashier')->name('cashier.')->gro
     Route::get('/paid', [CashierController::class, 'paid'])->name('paid');
     // A client's whole payment history across ticketing, visa assistance and PRA-SRRV.
     Route::get('/accounts', [CashierController::class, 'accounts'])->name('accounts');
-    // Not wired to the cashier yet: these desks take payments themselves for now.
-    Route::get('/immigration', fn () => view('cashier.coming-soon', ['desk' => 'Immigration']))->name('immigration');
+    // Immigration files the admin approved: the cashier takes their payments. A Visa Extension's first payment
+    // renews the visa; a case (13A, ECC, overstay...) goes to the BI only after its first payment.
+    Route::get('/immigration', [CashierController::class, 'immigration'])->name('immigration');
+    Route::get('/immigration/cases/{kind}/{id}', [CashierController::class, 'immigrationCaseShow'])->where(['kind' => '[a-z]+', 'id' => '[0-9]+'])->name('immigration.cases.show');
+    Route::post('/immigration/cases/{kind}/{id}', [CashierController::class, 'immigrationCaseStore'])->where(['kind' => '[a-z]+', 'id' => '[0-9]+'])->middleware('throttle:30,1')->name('immigration.cases.store');
+    Route::get('/immigration/{extension}', [CashierController::class, 'immigrationShow'])->whereNumber('extension')->name('immigration.show');
+    Route::post('/immigration/{extension}', [CashierController::class, 'immigrationStore'])->whereNumber('extension')->middleware('throttle:30,1')->name('immigration.store');
     Route::get('/notifications', fn () => response()->json(TicketNotifications::forCashier()))
         ->middleware('throttle:120,1')->name('notifications');
     // Visa Assistance files the admin approved: the cashier takes their payments.

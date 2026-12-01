@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 #[ScopedBy([InVisibleFolderScope::class])]
@@ -77,6 +78,12 @@ class ImmigrationClientExtension extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(ImmigrationClient::class, 'immigration_client_id');
+    }
+
+    /** The cashier's payments on this row, oldest first. */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(ImmigrationExtensionPayment::class, 'immigration_client_extension_id')->oldest('received_at');
     }
 
     public function pricingTier(): BelongsTo

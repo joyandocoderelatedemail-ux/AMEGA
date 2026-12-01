@@ -7,6 +7,9 @@ use App\Notifications\ImmigrationEditDecidedNotification;
 use App\Support\ImmigrationCases;
 use Illuminate\Support\Facades\Notification;
 
+// These tests are about the status; the cashier gate is tested in ImmigrationCaseCashierTest.
+beforeEach(fn () => immigrationCasesArePaid());
+
 /**
  * An approved case's content is locked for agents, but its status stays free until it is released; Request edit is
  * for released files (and a locked Approved status). Approvers keep editing approved files directly.

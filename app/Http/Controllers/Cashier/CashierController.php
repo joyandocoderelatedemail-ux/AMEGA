@@ -3,6 +3,11 @@
 namespace App\Http\Controllers\Cashier;
 
 use App\Http\Controllers\Controller;
+use App\Models\ImmigrationClient;
+use App\Models\ImmigrationClientExtension;
+use App\Models\ImmigrationOverstay;
+use App\Models\ImmigrationPetition;
+use App\Models\ImmigrationRestamping;
 use App\Models\LocalTourBooking;
 use App\Models\Scopes\OwnFilesScope;
 use App\Models\SrrvApplication;
@@ -12,6 +17,8 @@ use App\Models\TicketPayment;
 use App\Models\VisaApplication;
 use App\Services\ActivityLogger;
 use App\Services\ClientProfileService;
+use App\Services\ImmigrationCasePaymentRecorder;
+use App\Services\ImmigrationExtensionPaymentRecorder;
 use App\Services\LocalTourPaymentRecorder;
 use App\Services\SrrvPaymentRecorder;
 use App\Services\TicketPaymentRecorder;
@@ -19,8 +26,10 @@ use App\Services\VisaPaymentRecorder;
 use App\Support\CashierAccounts;
 use App\Support\DateRange;
 use App\Support\DocumentStorage;
+use App\Support\ImmigrationCases;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -455,6 +464,203 @@ class CashierController extends Controller
         return redirect()->route('cashier.local-tours.show', $file->id)->with('success', $file->outstandingBalance() > 0
             ? "Payment recorded on {$file->reference}. Balance: ₱".number_format($file->outstandingBalance(), 2).'.'
             : "Payment recorded. {$file->reference} is paid in full: the agent can release the voucher.");
+    }
+
+    /**
+     * Immigration files the admin approved, with money to collect; or (?paid=1) paid in full: Visa Extension rows and
+     * every service's cases. A Visa Extension's first payment renews the visa; a case goes to the BI after its first payment.
+     */
+    public function immigration(Request $request): View
+    {
+        $paid = $request->boolean('paid');
+        $search = trim((string) $request->input('search'));
+        $reference = ImmigrationCases::parseReference($search);
+        // Paid (?paid=1) or still owing, compared in SQL so the limit keeps the right rows.
+        $owing = fn (string $cost) => fn ($q) => $q->where($cost, '>', 0)
+            ->whereRaw($paid ? "COALESCE(amount_paid, 0) >= {$cost}" : "COALESCE(amount_paid, 0) < {$cost}");
+        $client = fn ($q) => $q->withoutGlobalScopes();
+        // The search runs in SQL, before the limit, so an old file is still found: the client's name or passport.
+        $clients = fn () => ImmigrationClient::withoutGlobalScopes()->search($search)->select('id');
+
+        // shortcut: up to 200 of each kind, newest approval first, with no paging; page it in SQL if the lists grow.
+        $extensions = ImmigrationClientExtension::withoutGlobalScopes()->where('approval_status', 'approved')
+            ->where($owing('estimated_cost'))
+            ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('soa_or_number', 'like', '%'.addcslashes($search, '%_\\').'%')
+                ->orWhereIn('immigration_client_id', $clients())))
+            ->with(['client' => $client, 'acknowledgedBy:id,name'])->latest('reviewed_at')->limit(200)->get()
+            ->map(fn (ImmigrationClientExtension $row): array => [
+                'service' => 'Visa Extension',
+                'reference' => $row->soa_or_number ?? '—',
+                'client' => $row->client?->full_name ?? 'Unknown client',
+                'passport' => $row->client?->passport_number,
+                'detail' => $row->ordinal.' extension'.($row->duration ? ' · '.$row->duration : '').' · '.($row->visa_extended_at ? 'Visa renewed' : 'Visa not renewed yet'),
+                'agent' => $row->acknowledgedBy?->name,
+                'cost' => (float) $row->estimated_cost,
+                'paid' => (float) $row->amount_paid,
+                'balance' => $row->balance(),
+                'url' => route('cashier.immigration.show', $row->id),
+                'at' => $row->reviewed_at,
+            ]);
+
+        $cases = collect([ImmigrationOverstay::class, ImmigrationRestamping::class, ImmigrationPetition::class])
+            // A reference (ECC-2026-0004) finds that one case, so the other kinds are skipped.
+            ->reject(fn (string $model) => $reference !== null && ! $this->caseKindIs($model, $reference['kind']))
+            ->flatMap(fn (string $model) => $model::withoutGlobalScopes()->where('approval_status', 'approved')
+                ->where($owing('fee'))
+                ->when($search !== '', fn ($q) => $reference !== null
+                    ? $q->whereKey($reference['id'])->when($model === ImmigrationPetition::class, fn ($p) => $p->where('type', $reference['kind']))
+                    : $q->whereIn('immigration_client_id', $clients()))
+                ->with(['client' => $client, 'acknowledgedBy:id,name'])->latest('reviewed_at')->limit(200)->get())
+            ->map(fn (Model $case): array => [
+                'service' => ImmigrationCases::kinds()[ImmigrationCases::kindOf($case)]['label'],
+                'reference' => $case->reference(),
+                'client' => $case->client?->full_name ?? 'Unknown client',
+                'passport' => $case->client?->passport_number,
+                'detail' => (float) $case->amount_paid > 0 ? 'Can go to the BI' : 'Goes to the BI after a payment',
+                'agent' => $case->acknowledgedBy?->name,
+                'cost' => (float) $case->fee,
+                'paid' => (float) $case->amount_paid,
+                'balance' => (float) $case->paymentBalance(),
+                'url' => route('cashier.immigration.cases.show', [ImmigrationCases::kindOf($case), $case->getKey()]),
+                'at' => $case->reviewed_at,
+            ]);
+
+        $rows = $extensions->concat($cases)
+            ->sortByDesc(fn (array $row) => $row['at']?->timestamp ?? 0)
+            ->values();
+
+        return view('cashier.immigration-index', ['rows' => $rows, 'paid' => $paid]);
+    }
+
+    public function immigrationShow(int $extension): View
+    {
+        $row = $this->extensionRow($extension);
+        $row->load(['payments.receivedBy', 'acknowledgedBy', 'reviewedBy', 'client' => fn ($q) => $q->withoutGlobalScopes()]);
+        $client = $row->client;
+
+        return view('cashier.immigration-show', [
+            'title' => $row->soa_or_number ?? 'Visa Extension',
+            'subtitle' => collect([
+                $client?->full_name ?? 'Unknown client', $client?->passport_number ? 'Passport '.$client->passport_number : null,
+                $row->ordinal.' Visa Extension'.($row->duration ? ' ('.$row->duration.')' : '').($row->extension_date ? ' · '.$row->extension_date->format('M j, Y') : ''),
+            ])->filter()->implode(' · '),
+            'file' => $row,
+            'total' => (float) $row->estimated_cost,
+            'balance' => $row->balance(),
+            'progress' => $row->visa_extended_at
+                ? ['ok', 'The visa was renewed on '.$row->visa_extended_at->format('M j, Y').($client?->visa_expiry_date ? '. Valid until '.$client->visa_expiry_date->format('F j, Y').'.' : '.')]
+                : ['wait', 'The visa is not renewed yet: it is renewed when the first payment is recorded.'],
+            'blockedReason' => ImmigrationExtensionPaymentRecorder::blockedReason($row),
+            'storeUrl' => route('cashier.immigration.store', $row->id),
+        ]);
+    }
+
+    public function immigrationStore(Request $request, int $extension, ImmigrationExtensionPaymentRecorder $recorder): RedirectResponse
+    {
+        $row = $this->extensionRow($extension);
+
+        if ($reason = ImmigrationExtensionPaymentRecorder::blockedReason($row)) {
+            return back()->with('error', $reason);
+        }
+
+        $validated = $this->validateImmigrationPayment($request);
+
+        try {
+            $until = $recorder->record($row, $validated, $request->user());
+        } catch (DomainException $e) {
+            return back()->withInput()->withErrors(['amount' => $e->getMessage()]);
+        }
+
+        $row->refresh();
+
+        return redirect()->route('cashier.immigration.show', $row->id)->with('success', 'Payment recorded on '.$row->soa_or_number.'.'
+            .($until ? ' The visa is renewed until '.$until->format('F j, Y').'.' : '')
+            .($row->balance() > 0 ? ' Balance: ₱'.number_format($row->balance(), 2).'.' : ' Paid in full.'));
+    }
+
+    public function immigrationCaseShow(string $kind, int $id): View
+    {
+        $case = $this->immigrationCase($kind, $id);
+        $case->load(['payments.receivedBy', 'acknowledgedBy', 'reviewedBy', 'client' => fn ($q) => $q->withoutGlobalScopes()]);
+        $client = $case->client;
+
+        return view('cashier.immigration-show', [
+            'title' => $case->reference(),
+            'subtitle' => collect([
+                $client?->full_name ?? 'Unknown client', $client?->passport_number ? 'Passport '.$client->passport_number : null,
+                ImmigrationCases::kinds()[ImmigrationCases::kindOf($case)]['label'],
+            ])->filter()->implode(' · '),
+            'file' => $case,
+            'total' => (float) $case->fee,
+            'balance' => (float) $case->paymentBalance(),
+            'progress' => (float) $case->amount_paid > 0
+                ? ['ok', 'A payment is on file: the agent can file it with the BI.']
+                : ['wait', 'Not filed with the BI yet: the agent can mark it Submitted once the first payment is recorded.'],
+            'blockedReason' => ImmigrationCasePaymentRecorder::blockedReason($case),
+            'storeUrl' => route('cashier.immigration.cases.store', [$kind, $id]),
+        ]);
+    }
+
+    public function immigrationCaseStore(Request $request, string $kind, int $id, ImmigrationCasePaymentRecorder $recorder): RedirectResponse
+    {
+        $case = $this->immigrationCase($kind, $id);
+
+        if ($reason = ImmigrationCasePaymentRecorder::blockedReason($case)) {
+            return back()->with('error', $reason);
+        }
+
+        $validated = $this->validateImmigrationPayment($request);
+
+        try {
+            $recorder->record($case, $validated, $request->user());
+        } catch (DomainException $e) {
+            return back()->withInput()->withErrors(['amount' => $e->getMessage()]);
+        }
+
+        $balance = (float) $case->refresh()->paymentBalance();
+
+        return redirect()->route('cashier.immigration.cases.show', [$kind, $id])->with('success', "Payment recorded on {$case->reference()}. The agent can now file it with the BI."
+            .($balance > 0 ? ' Balance: ₱'.number_format($balance, 2).'.' : ' Paid in full.'));
+    }
+
+    /**
+     * The payment form, with the cashier's acknowledgement: they confirm the money was received and the details are right.
+     *
+     * @return array<string, mixed>
+     */
+    private function validateImmigrationPayment(Request $request): array
+    {
+        return $request->validate(
+            ImmigrationExtensionPaymentRecorder::rules() + ['cashier_acknowledged' => ['accepted']],
+            ImmigrationExtensionPaymentRecorder::messages() + ['cashier_acknowledged.accepted' => 'Tick the acknowledgement to confirm the payment details are correct.'],
+        );
+    }
+
+    /** A Visa Extension ledger row by id, whoever's folder it is in (the cashier sees every desk's approved files). */
+    private function extensionRow(int $id): ImmigrationClientExtension
+    {
+        return ImmigrationClientExtension::withoutGlobalScopes()->findOrFail($id);
+    }
+
+    /** Whether a case model holds this kind: overstay, restamping, or (the petitions) one of their types. */
+    private function caseKindIs(string $model, string $kind): bool
+    {
+        return match ($model) {
+            ImmigrationOverstay::class => $kind === 'overstay',
+            ImmigrationRestamping::class => $kind === 'restamping',
+            default => in_array($kind, ImmigrationPetition::SERVICES, true),
+        };
+    }
+
+    /** An immigration case by its kind (overstay, restamping or a petition type) and id, whoever's folder it is in. */
+    private function immigrationCase(string $kind, int $id): Model
+    {
+        return match (true) {
+            $kind === 'overstay' => ImmigrationOverstay::withoutGlobalScopes()->findOrFail($id),
+            $kind === 'restamping' => ImmigrationRestamping::withoutGlobalScopes()->findOrFail($id),
+            in_array($kind, ImmigrationPetition::SERVICES, true) => ImmigrationPetition::withoutGlobalScopes()->where('type', $kind)->findOrFail($id),
+            default => abort(404),
+        };
     }
 
     /** A local tour booking by id, whoever opened it (the cashier sees every desk's approved files). */

@@ -156,6 +156,12 @@ class ImmigrationCaseController extends Controller
             return 'This file is '.$case->finishedState().'. Its status is locked; '.($approver ? 'reopen it first.' : 'request an edit first.');
         }
 
+        // Nothing goes to the BI, or is released, before the cashier has taken a payment: approvers included.
+        if (in_array($status, [...CaseProgress::NEEDS_APPROVAL, CaseProgress::RELEASED], true)
+            && ($unpaid = $case->cashierBlocker('marked '.CaseProgress::label($status)))) {
+            return $unpaid;
+        }
+
         if ($approver) {
             return null;
         }

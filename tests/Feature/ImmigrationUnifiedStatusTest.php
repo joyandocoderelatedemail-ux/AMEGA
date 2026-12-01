@@ -6,6 +6,9 @@ use App\Models\ImmigrationPetition;
 use App\Models\ImmigrationRestamping;
 use App\Models\User;
 
+// These tests are about the status; the cashier gate is tested in ImmigrationCaseCashierTest.
+beforeEach(fn () => immigrationCasesArePaid());
+
 function unifiedOfficer(): User
 {
     return User::factory()->create(['role' => 'admin']);

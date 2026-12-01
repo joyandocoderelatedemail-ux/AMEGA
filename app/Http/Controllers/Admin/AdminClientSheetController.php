@@ -29,7 +29,6 @@ use App\Support\ImmigrationPrintGate;
 use App\Support\ImmigrationServices;
 use App\Support\ProfilePrefill;
 use App\Support\ServiceList;
-use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -525,32 +524,6 @@ class AdminClientSheetController extends Controller
     }
 
     /**
-     * The payment option beside a case's fee: full, a downpayment, terms or none. Anything but
-     * none needs a fee, and a downpayment or terms payment cannot be more than the fee.
-     *
-     * @return array<string, mixed>
-     */
-    private function paymentRules(Request $request, string $key): array
-    {
-        $fee = (float) $request->input("{$key}.fee");
-        $type = $request->input("{$key}.payment_type");
-
-        return [
-            "{$key}.payment_type" => ['nullable', 'in:'.implode(',', array_keys(ImmigrationPetition::PAYMENT_TYPES)), function (string $attribute, mixed $value, Closure $fail) use ($fee): void {
-                if (in_array($value, ['full', 'downpayment', 'terms'], true) && $fee <= 0) {
-                    $fail('Enter the fee first: a payment option needs an amount to pay.');
-                }
-            }],
-            "{$key}.amount_paid" => ['nullable', 'numeric', 'min:0', 'max:99999999', "required_if:{$key}.payment_type,downpayment", function (string $attribute, mixed $value, Closure $fail) use ($fee, $type): void {
-                if (in_array($type, ['downpayment', 'terms'], true) && $fee > 0 && (float) $value > $fee) {
-                    $fail('The amount paid cannot be more than the fee.');
-                }
-            }],
-            "{$key}.terms_count" => ['nullable', 'integer', 'min:2', 'max:36', "required_if:{$key}.payment_type,terms"],
-        ];
-    }
-
-    /**
      * A case an admin has not approved yet (or has returned) is not printed by the agent who saved
      * it: they go back to the case with the reason. Admins print any file.
      */
@@ -571,6 +544,28 @@ class AdminClientSheetController extends Controller
 
         // With no case_id the save writes the service's open case, so an approved one is locked all the same.
         $case = ImmigrationCases::caseFor($client, $key, $id);
+
+        // A case_id that is not one of this folder's cases: refuse, or the save would fall back to the open (maybe locked) case.
+        if ($id !== null && $case === null && $key !== 'visa_extension') {
+            return 'That transaction is not in this client\'s folder, so nothing was saved. Open it again from the folder.';
+        }
+
+        // Clearing a ledger row deletes it. A row the cashier took money on is never removed; an approved one only by an approver.
+        if ($this->usesLedger($request)) {
+            $approver = $request->user()->hasPermission('immigration.approve');
+            foreach ($client->extensions()->get() as $row) {
+                $sent = $request->input("extensions.{$row->sequence}", []);
+                if (! collect(['extension_date', 'details', 'estimated_cost', 'refund'])->every(fn (string $field): bool => blank($sent[$field] ?? null))) {
+                    continue;
+                }
+                if ((float) $row->amount_paid > 0) {
+                    return "Visa Extension row {$row->sequence} has a payment recorded at the cashier, so it cannot be cleared and nothing was saved. Record a refund instead.";
+                }
+                if ($row->isCleared() && ! $approver) {
+                    return "Visa Extension row {$row->sequence} is approved, so it cannot be cleared and nothing was saved. Ask an admin to remove it.";
+                }
+            }
+        }
 
         if ($case?->released_on) {
             return "{$case->reference()} is released and locked, so nothing was saved. Ask an admin to unlock it (Request edit), or reopen it if you are an approver.";
@@ -663,7 +658,6 @@ class AdminClientSheetController extends Controller
             'petition.remove_files.*' => 'in:'.$items,
             'petition.filed_on' => 'nullable|date',
             'petition.fee' => 'nullable|numeric|min:0|max:99999999',
-            ...$this->paymentRules($request, 'petition'),
         ];
 
         foreach ([...self::PETITION_TEXT_DETAILS, ...self::dependentSupplementDetails()] as $key) {
@@ -679,9 +673,6 @@ class AdminClientSheetController extends Controller
         $validated = $request->validate($rules, [], [
             'petition.filed_on' => 'date filed',
             'petition.fee' => 'fee',
-            'petition.payment_type' => 'payment option',
-            'petition.amount_paid' => 'amount paid',
-            'petition.terms_count' => 'number of terms',
             'petition.files.*' => 'requirement file',
         ]);
 
@@ -763,8 +754,6 @@ class AdminClientSheetController extends Controller
             'fee' => $data['fee'] ?? null,
         ]);
 
-        $this->settleCase($case, $request, $data);
-
         $this->syncRequirementFiles($case, $request, 'petition', $data, ImmigrationPetition::CHECKLISTS[$data['type']], "immigration/{$client->id}/13a");
 
         $this->routeForApproval($case, $request);
@@ -825,16 +814,12 @@ class AdminClientSheetController extends Controller
             'restamping.remove_files.*' => 'in:'.$items,
             'restamping.filed_on' => 'nullable|date',
             'restamping.fee' => 'nullable|numeric|min:0|max:99999999',
-            ...$this->paymentRules($request, 'restamping'),
         ], [
             'restamping.applications.required' => 'Tick what the client is applying for in step 3: transfer, amendment, or a failure to check, encode or stamp.',
         ], [
             'restamping.arrival_date' => 'latest date of arrival',
             'restamping.filed_on' => 'date filed',
             'restamping.fee' => 'fee',
-            'restamping.payment_type' => 'payment option',
-            'restamping.amount_paid' => 'amount paid',
-            'restamping.terms_count' => 'number of terms',
             'restamping.files.*' => 'requirement file',
         ])['restamping'];
     }
@@ -876,8 +861,6 @@ class AdminClientSheetController extends Controller
             'filed_on' => $data['filed_on'] ?? null,
             'fee' => $data['fee'] ?? null,
         ]);
-
-        $this->settleCase($case, $request, $data);
 
         $this->syncRequirementFiles($case, $request, 'restamping', $data, ImmigrationRestamping::allItems(), "immigration/{$client->id}/restamping");
 
@@ -970,15 +953,11 @@ class AdminClientSheetController extends Controller
             'overstay.remove_files.*' => 'in:'.$items,
             'overstay.filed_on' => 'nullable|date',
             'overstay.fee' => 'nullable|numeric|min:0|max:99999999',
-            ...$this->paymentRules($request, 'overstay'),
         ], [], [
             'overstay.expired_on' => 'authorized stay expiry',
             'overstay.departure_date' => 'departure date',
             'overstay.filed_on' => 'date filed',
             'overstay.fee' => 'fee',
-            'overstay.payment_type' => 'payment option',
-            'overstay.amount_paid' => 'amount paid',
-            'overstay.terms_count' => 'number of terms',
             'overstay.files.*' => 'requirement file',
         ])['overstay'] ?? [];
     }
@@ -1017,8 +996,6 @@ class AdminClientSheetController extends Controller
             'filed_on' => $data['filed_on'] ?? null,
             'fee' => $data['fee'] ?? null,
         ]);
-
-        $this->settleCase($case, $request, $data);
 
         $this->syncRequirementFiles($case, $request, 'overstay', $data, ImmigrationOverstay::CHECKLIST, "immigration/{$client->id}/overstay");
 
@@ -1156,23 +1133,16 @@ class AdminClientSheetController extends Controller
             'extensions.*.extension_date' => 'nullable|date',
             'extensions.*.details' => 'nullable|string',
             'extensions.*.estimated_cost' => 'nullable|numeric|min:0|max:99999999',
-            'extensions.*.amount_paid' => 'nullable|numeric|min:0|max:99999999',
-            'extensions.*.refund' => 'nullable|numeric|min:0',
+            'extensions.*.refund' => 'nullable|numeric|min:0|max:99999999',
             'extensions.*.duration' => 'nullable|string|max:20',
-            // Before saving the agent acknowledges the dates and details; the payment is for the extensions added now.
+            // Before saving the agent acknowledges the dates and details. Payments are taken at the cashier.
             'acknowledgement_required' => 'nullable|boolean',
             'acknowledged' => 'accepted_if:acknowledgement_required,1',
-            'extension_payment' => 'nullable|array',
-            'extension_payment.payment_type' => 'nullable|in:'.implode(',', array_keys(ImmigrationPetition::PAYMENT_TYPES)),
-            'extension_payment.terms_count' => 'nullable|integer|min:2|max:36|required_if:extension_payment.payment_type,terms',
         ], [
             'acknowledged.accepted_if' => 'Tick the acknowledgement that the dates and details are correct before saving.',
-        ], [
-            'extension_payment.payment_type' => 'payment option',
-            'extension_payment.terms_count' => 'number of terms',
         ]);
 
-        unset($validated['documents'], $validated['extensions'], $validated['acknowledgement_required'], $validated['acknowledged'], $validated['extension_payment']);
+        unset($validated['documents'], $validated['extensions'], $validated['acknowledgement_required'], $validated['acknowledged']);
 
         // Unticked checkboxes are absent from the request rather than false
         $validated['is_expired'] = $request->has('is_expired');
@@ -1717,21 +1687,24 @@ class AdminClientSheetController extends Controller
             $row = $request->input("extensions.{$sequence}", []);
 
             // The SOA / OR # is the counter's own running number, given by the system, never typed.
+            // Amount Paid is never taken from the form: only the cashier's payments write it.
             $attributes = [
                 'extension_date' => $row['extension_date'] ?? null,
                 'details' => $row['details'] ?? null,
                 'estimated_cost' => $row['estimated_cost'] ?? null,
-                'amount_paid' => $row['amount_paid'] ?? null,
                 'refund' => $row['refund'] ?? null,
             ];
 
+            $existing = $client->extensions()->where('sequence', $sequence)->first();
+
+            // A row left empty is dropped, unless the cashier has taken money on it.
             if (collect($attributes)->every(fn ($value): bool => blank($value))) {
-                $client->extensions()->where('sequence', $sequence)->delete();
+                if ((float) $existing?->amount_paid <= 0) {
+                    $client->extensions()->where('sequence', $sequence)->delete();
+                }
 
                 continue;
             }
-
-            $existing = $client->extensions()->where('sequence', $sequence)->first();
 
             // A row keeps its number; one without (new, or saved before numbering) takes the next.
             if (blank($existing?->soa_or_number)) {
@@ -1744,11 +1717,6 @@ class AdminClientSheetController extends Controller
                 $attributes['extension_date'] = now()->toDateString();
             }
 
-            // Paid in full: an empty Amount Paid on a new row takes the row's estimated cost.
-            if (! $existing && $request->input('extension_payment.payment_type') === 'full' && blank($attributes['amount_paid'])) {
-                $attributes['amount_paid'] = $attributes['estimated_cost'];
-            }
-
             // The length stays with the row; a row saved before the length was recorded keeps none.
             if (filled($row['duration'] ?? null)) {
                 $attributes['duration'] = $row['duration'];
@@ -1756,16 +1724,9 @@ class AdminClientSheetController extends Controller
 
             $extension = $client->extensions()->updateOrCreate(['sequence' => $sequence], $attributes);
 
-            // A new row records how it is paid, and goes to an admin. So does a row an agent changed
-            // (other than recording a later payment or a refund), or one the admin returned.
+            // A new row goes to an admin. So does a row an agent changed (a refund included), or one the admin returned.
             $isNew = $extension->wasRecentlyCreated;
-            $changed = array_diff(array_keys($extension->getChanges()), ['soa_or_number', 'amount_paid', 'refund', 'updated_at']) !== [];
-            if ($isNew) {
-                $extension->fill($this->extensionPayment($request));
-            }
-
-            // What was received follows the row's Amount Paid.
-            $extension->amount_received = $extension->amount_paid;
+            $changed = array_diff(array_keys($extension->getChanges()), ['soa_or_number', 'updated_at']) !== [];
 
             if ($isNew || $changed || $extension->isReturned()) {
                 $this->routeExtensionForApproval($extension, $request);
@@ -1804,30 +1765,14 @@ class AdminClientSheetController extends Controller
         $until = VisaExtensionService::extend($client, array_filter($added, fn (ImmigrationClientExtension $row): bool => $row->isCleared()));
 
         if ($until === null) {
-            return $added !== [] && $this->needsApproval !== [] ? ' The visa moves on once the admin approves the extension.' : '';
+            return match (true) {
+                $added === [] => '',
+                $this->needsApproval !== [] => ' The visa moves on once the admin approves the extension and the cashier records a payment.',
+                default => ' The visa moves on once the cashier records a payment.',
+            };
         }
 
         return ' The visa is now valid until '.$until->format('F j, Y').'.';
-    }
-
-    /**
-     * How a new ledger row is paid, from the payment panel under the ledger. What was paid is the
-     * row's own Amount Paid.
-     *
-     * @return array<string, mixed>
-     */
-    private function extensionPayment(Request $request): array
-    {
-        $type = $request->input('extension_payment.payment_type');
-
-        if (! array_key_exists((string) $type, ImmigrationPetition::PAYMENT_TYPES)) {
-            return [];
-        }
-
-        return [
-            'payment_type' => $type,
-            'terms_count' => $type === 'terms' ? $request->input('extension_payment.terms_count') : null,
-        ];
     }
 
     /** The counter's sole approver has their own save approved on the spot; anyone else's waits for an approver. */
@@ -1843,17 +1788,6 @@ class AdminClientSheetController extends Controller
 
         $extension->submitForApproval($user);
         $this->needsApproval[] = $extension;
-    }
-
-    /**
-     * The payment option, then who checks the case: an admin's own save is approved on the spot,
-     * an agent's waits for an admin (and is emailed to them once the save is done).
-     *
-     * @param  array<string, mixed>  $data
-     */
-    private function settleCase(Model $case, Request $request, array $data): void
-    {
-        $case->fill($case::paymentFrom($data));
     }
 
     /**

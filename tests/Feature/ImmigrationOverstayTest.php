@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
+// These tests are about the status; the cashier gate is tested in ImmigrationCaseCashierTest.
+beforeEach(fn () => immigrationCasesArePaid());
+
 function overstayOfficer(): User
 {
     return User::factory()->create(['role' => 'admin']);
