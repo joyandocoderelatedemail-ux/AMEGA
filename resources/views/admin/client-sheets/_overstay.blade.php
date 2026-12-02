@@ -101,6 +101,7 @@
             <h3 id="step-overstay-requirements" class="font-heading text-sm font-bold text-dark uppercase tracking-wider">BI Requirements</h3>
             <p class="text-[11px] text-dark/50 mt-0.5">The BI's checklist for extension and updating of stay. Tick what the client handed over, or upload a copy. The list follows step 3.</p>
         </div>
+        @include('admin.client-sheets._acknowledgement-button', ['ackCase' => $overstay])
 
         <ul class="rounded-2xl border border-gray-200 divide-y divide-gray-100">
             @foreach (ImmigrationOverstay::CHECKLIST as $item => $itemLabel)

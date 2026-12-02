@@ -15,7 +15,7 @@
         $profile = $client->user_id ? \App\Models\User::find($client->user_id) : null;
         $restamping = $client->restampings->sortByDesc('id')->first();
         $otherDetail = fn (string $key) => $client->petitions->sortByDesc('id')->map(fn ($case) => $case->detail($key))->filter()->first();
-        $hasAcr = $client->documentFor('acr_icard') !== null || filled($profile?->acr_number);
+        $hasAcr = $client->documentFor('acr_icard')->exists || filled($profile?->acr_number);
 
         $prefill = array_filter([
             'sex' => ['male' => 'M', 'female' => 'F'][strtolower((string) $profile?->gender)] ?? null,

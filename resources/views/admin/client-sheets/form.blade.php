@@ -538,6 +538,9 @@
                 @endif
             </p>
         </div>
+        @if (! $isOverstay)
+            @include('admin.client-sheets._acknowledgement-button', ['ackCase' => null])
+        @endif
 
         <!-- What the suggested amounts are based on -->
         <div class="rounded-2xl bg-gray-50 border border-gray-100 p-4 flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -860,6 +863,32 @@
         }
     </script>
     @endif
+
+    <script>
+        // Opens the Acknowledgment of Documents in a new tab with what is ticked on this step now, saved or not.
+        // A Visa Extension lists the folder documents (steps 3-5) that have a file chosen, on file or a date paid.
+        function printImmigrationAcknowledgement(button) {
+            const form = button.closest('form') || document;
+            const params = new URLSearchParams({ service: button.dataset.service, screen: 1 });
+            if (button.dataset.case) params.set('case', button.dataset.case);
+
+            if (button.dataset.service === 'visa_extension') {
+                form.querySelectorAll('input[name^="documents["][name$="[date_paid]"]').forEach((dateInput) => {
+                    const type = dateInput.name.match(/^documents\[([^\]]+)\]/)[1];
+                    const file = form.querySelector('input[name="documents[' + type + '][file]"]');
+                    if (dateInput.value || (file && file.files.length)) params.append('items[]', type);
+                });
+            } else {
+                button.closest('section').querySelectorAll('input[type="checkbox"][name$="[checklist][]"]:checked')
+                    .forEach((box) => params.append('items[]', box.value));
+            }
+
+            const name = ['given_name', 'last_name'].map((field) => form.querySelector('[name="' + field + '"]')?.value.trim()).filter(Boolean).join(' ');
+            if (name) params.set('name', name);
+
+            window.open(button.dataset.url + '?' + params.toString(), '_blank');
+        }
+    </script>
 
     <!-- Last step: Save & Print (admins) or Send for Admin Approval -->
     <section x-show="all || step === {{ $saveStep }}" style="display: none" class="space-y-5" aria-labelledby="step-save">

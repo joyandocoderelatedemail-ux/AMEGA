@@ -184,6 +184,7 @@
             <h3 id="step-dual-requirements" class="{{ $section }}">BI Requirements</h3>
             <p class="text-[11px] text-dark/50 mt-0.5">{{ ImmigrationPetition::TITLES['dual'] }}. Tick what the client handed over, or upload a copy.</p>
         </div>
+        @include('admin.client-sheets._acknowledgement-button', ['ackCase' => $petition])
 
         <div>
             <label class="{{ $label }}">Proof of natural-born citizenship</label>

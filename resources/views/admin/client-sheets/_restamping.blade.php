@@ -136,6 +136,7 @@
             <h3 id="step-restamping-requirements" class="font-heading text-sm font-bold text-dark uppercase tracking-wider">BI Requirements</h3>
             <p class="text-[11px] text-dark/50 mt-0.5">The BI's checklist for each application ticked in step 3. Tick what the client handed over, or upload a copy.</p>
         </div>
+        @include('admin.client-sheets._acknowledgement-button', ['ackCase' => $restamping])
 
         <p x-show="! applications.includes('transfer') && ! isAmendment()" class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs font-semibold text-amber-800">
             Tick what the client is applying for in step 3 to see the requirements.

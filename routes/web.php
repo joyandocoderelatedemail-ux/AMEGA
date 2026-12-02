@@ -514,6 +514,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
         Route::post('/immigration/cases/{kind}/{id}/request-edit', [ImmigrationCaseController::class, 'requestEdit'])->where(['kind' => '[a-z]+', 'id' => '[0-9]+'])->name('immigration.cases.request-edit');
         Route::post('/immigration/cases/{kind}/{id}/reopen', [ImmigrationCaseController::class, 'reopen'])->where(['kind' => '[a-z]+', 'id' => '[0-9]+'])->name('immigration.cases.reopen');
         Route::get('/client-sheets/blank', [AdminClientSheetController::class, 'blank'])->name('client-sheets.blank');
+        // Acknowledgment of Documents: what the client handed over, for them to sign. No folder yet: a new sheet not saved.
+        Route::get('/client-sheets/acknowledgement/{clientSheet?}', [AdminClientSheetController::class, 'printAcknowledgement'])->name('client-sheets.acknowledgement');
         Route::get('/client-sheets/agreement-blank/{service?}', [AdminClientSheetController::class, 'printBlankAgreement'])->name('client-sheets.agreement-blank');
         Route::get('/client-sheets/consent-blank', [DataPrivacyConsentController::class, 'immigrationBlank'])->name('client-sheets.consent-blank');
         // A service picked from the menu starts here: name the folder by finding the client, or adding a new one.

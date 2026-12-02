@@ -36,6 +36,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
+use Illuminate\View\View;
 
 class AdminClientSheetController extends Controller
 {
@@ -1052,6 +1054,55 @@ class AdminClientSheetController extends Controller
             'agreementNo' => 'IMM-'.str_pad((string) $clientSheet->id, 5, '0', STR_PAD_LEFT).($case ? '-'.$case : ''),
             'agent' => $request->user()?->name,
             'links' => [['Back to the transaction', ImmigrationServices::folderUrl($clientSheet, $service['key'], $case)]],
+        ]);
+    }
+
+    /**
+     * Acknowledgment of Documents for any Immigration service: what the client handed over, printed for them to
+     * check and sign. From the sheet's Requirements step it lists what is ticked on screen (items[], screen=1),
+     * so it works before the sheet is saved; anything already uploaded on the case is always listed.
+     */
+    public function printAcknowledgement(Request $request, ?ImmigrationClient $clientSheet = null): View
+    {
+        $clientSheet ??= new ImmigrationClient;
+        // find() falls back to Visa Extension; a printed form names exactly the service asked for.
+        $service = ImmigrationServices::find((string) $request->input('service'));
+        abort_unless($service['key'] === $request->input('service'), 404);
+        $key = $service['key'];
+        $caseId = $clientSheet->exists ? ($request->integer('case') ?: null) : null;
+        $type = ImmigrationPetition::typeFor($key);
+
+        [$labels, $case] = match (true) {
+            $key === 'visa_extension' => [ImmigrationClientDocument::TYPES, null],
+            $key === 'visa_overstaying' => [ImmigrationOverstay::CHECKLIST, $caseId ? $clientSheet->overstays()->find($caseId) : null],
+            $key === 're_stamping_amendment' => [ImmigrationRestamping::allItems(), $caseId ? $clientSheet->restampings()->find($caseId) : null],
+            $type !== null => [ImmigrationPetition::CHECKLISTS[$type], $caseId ? $clientSheet->petitions()->where('type', $type)->find($caseId) : null],
+            default => abort(404),
+        };
+
+        // A Visa Extension's documents are the folder's own (ACR I-Card, CRTV, Annual Report).
+        $folderDocument = fn (string $item) => $clientSheet->exists ? $clientSheet->documents()->where('document_type', $item)->first() : null;
+        $hasFile = fn (string $item): bool => $key === 'visa_extension'
+            ? filled($folderDocument($item)?->file_path)
+            : $case?->documentFor($item) !== null;
+        $savedAsGiven = fn (string $item): bool => $key === 'visa_extension'
+            ? (($document = $folderDocument($item)) !== null && (filled($document->file_path) || $document->date_paid !== null))
+            : (bool) $case?->hasChecked($item);
+
+        $onScreen = $request->boolean('screen');
+        $ticked = array_map('strval', (array) $request->input('items', []));
+
+        $lines = collect($labels)
+            ->filter(fn (string $label, string $item): bool => ($onScreen ? in_array($item, $ticked, true) : $savedAsGiven($item)) || $hasFile($item))
+            ->values()
+            ->all();
+
+        return view('admin.client-sheets.acknowledgement', [
+            'lines' => $lines,
+            'serviceLabel' => $service['label'],
+            'reference' => $case?->reference(),
+            'clientName' => $clientSheet->exists ? $clientSheet->full_name : Str::limit(trim((string) $request->input('name')), 120, ''),
+            'passport' => $clientSheet->passport_number,
         ]);
     }
 

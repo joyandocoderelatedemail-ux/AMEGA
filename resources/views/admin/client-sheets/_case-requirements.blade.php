@@ -15,6 +15,7 @@
     <h3 id="step-{{ $type }}-requirements" class="{{ $section }}">{{ $heading }}</h3>
     <p class="text-[11px] text-dark/50 mt-0.5">{{ $intro }}</p>
 </div>
+@include('admin.client-sheets._acknowledgement-button', ['ackCase' => $petition])
 
 <ul class="rounded-2xl border border-gray-200 divide-y divide-gray-100">
     @foreach (ImmigrationPetition::CHECKLISTS[$type] as $item => $itemLabel)
