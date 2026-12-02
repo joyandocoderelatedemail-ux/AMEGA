@@ -8,6 +8,7 @@ use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\OwnFilesScope;
 use App\Support\VisaChecklist;
 use App\Support\VisaFlow;
+use App\Support\VisaPlaybook;
 use App\Support\VisaWorksheets;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Builder;
@@ -345,6 +346,40 @@ class VisaApplication extends Model
         return $this->flow()[$key] ?? null;
     }
 
+    /**
+     * The destination's tick-list for a stage (a flow with 'stage_tasks', from config/visa_playbooks.php): id => label.
+     *
+     * @return array<string, string>
+     */
+    public function stageTasks(?string $stage = null): array
+    {
+        if (! $this->flowRule('stage_tasks')) {
+            return [];
+        }
+
+        return VisaPlaybook::for($this->destination_country)['tasks'][$stage ?? $this->status] ?? [];
+    }
+
+    /**
+     * The ids ticked on a stage's tick-list.
+     *
+     * @return list<string>
+     */
+    public function tickedTasks(?string $stage = null): array
+    {
+        return array_values((array) (($this->playbook_progress ?? [])[$stage ?? $this->status] ?? []));
+    }
+
+    /**
+     * What is still unticked on the current stage's tick-list, as labels.
+     *
+     * @return list<string>
+     */
+    public function untickedTasks(): array
+    {
+        return array_values(array_diff_key($this->stageTasks(), array_flip($this->tickedTasks())));
+    }
+
     public function payoutRequestedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'visa_payout_requested_by');
@@ -634,6 +669,11 @@ class VisaApplication extends Model
             return 'Still missing: '.implode('; ', $missing).'.';
         }
 
+        // The destination's own tick-list for the stage (a flow with 'stage_tasks'): every item ticked.
+        if (($unticked = $this->untickedTasks()) !== []) {
+            return 'Still to tick off: '.implode('; ', $unticked).'.';
+        }
+
         return match ($this->status) {
             // Step 1: every applicant's draft form (the country's application form, when it has one) is filled in.
             'pending' => match (true) {
@@ -657,7 +697,8 @@ class VisaApplication extends Model
             },
             // Official Website Encoding: the client's details entered on the embassy's website (older files: drafted).
             'drafting' => match (true) {
-                $this->encoded_at === null && $this->drafted_at === null => 'Tick "Details encoded on official website" once the client\'s details are entered.',
+                // A destination with its own tick-list for this step (New Zealand) records the online application there.
+                $this->encoded_at === null && $this->drafted_at === null && $this->stageTasks() === [] => 'Tick "Details encoded on official website" once the client\'s details are entered.',
                 $this->openRequests() !== [] => 'Additional documents are still requested: '.implode('; ', array_column($this->openRequests(), 'label')).'.',
                 default => null,
             },

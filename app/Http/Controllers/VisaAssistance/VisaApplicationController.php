@@ -750,6 +750,20 @@ class VisaApplicationController extends Controller
 
         $isVisit = $application->usesSteps();
 
+        // The destination's tick-list for this stage (New Zealand): what is ticked is kept on the file.
+        if ($request->input('action') === 'tasks') {
+            $tasks = $application->stageTasks();
+            if ($tasks === []) {
+                return back()->with('error', 'This step has no tick-list.');
+            }
+
+            $ticked = array_values(array_intersect(array_keys($tasks), array_map('strval', (array) $request->input('tasks', []))));
+            $application->forceFill(['playbook_progress' => [$application->status => $ticked] + ($application->playbook_progress ?? [])])->save();
+            ActivityLogger::log('Visa Assistance', 'STAGE_TASKS', 'Ticked '.count($ticked).' of '.count($tasks)." items at {$application->status_label} on {$application->reference}");
+
+            return back()->with('success', count($ticked) === count($tasks) ? 'Every item is ticked: the file can move on.' : 'Saved: '.count($ticked).' of '.count($tasks).' ticked.');
+        }
+
         // The drafted forms are uploaded before they can be recorded as drafted.
         if ($isVisit && $application->status === 'drafting' && $request->input('action') === 'drafted' && $application->draftedForms()->isEmpty()) {
             return back()->with('error', 'Upload the drafted forms first, so the file keeps a copy.');

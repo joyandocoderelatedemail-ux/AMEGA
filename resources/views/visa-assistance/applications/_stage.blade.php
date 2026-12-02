@@ -577,6 +577,23 @@
             @break
     @endswitch
 
+    {{-- The destination's own tick-list for this step (New Zealand: preparing the online application). --}}
+    @if (($stageTasks = $application->stageTasks()) !== [] && ! $isFinal)
+        @php $ticked = $application->tickedTasks(); @endphp
+        <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="mt-4 rounded-xl bg-gray-50 border border-gray-200 p-4 space-y-2">
+            @csrf
+            <input type="hidden" name="action" value="tasks">
+            <p class="{{ $label }}">To do at this step <span class="font-normal normal-case tracking-normal text-dark/50">({{ count(array_intersect(array_keys($stageTasks), $ticked)) }} of {{ count($stageTasks) }} done)</span></p>
+            @foreach ($stageTasks as $taskId => $taskLabel)
+                <label class="flex items-start gap-2.5 text-xs text-dark cursor-pointer">
+                    <input type="checkbox" name="tasks[]" value="{{ $taskId }}" class="w-4 h-4 mt-0.5 rounded text-primary" @checked(in_array($taskId, $ticked, true))>
+                    <span>{{ $taskLabel }}</span>
+                </label>
+            @endforeach
+            <button type="submit" class="{{ $secondary }} mt-1"><i data-lucide="list-checks" class="w-4 h-4"></i> Save ticks</button>
+        </form>
+    @endif
+
     @if ($application->usesSteps() && ! $application->isFeeFirst())
         @php
             $playbookNotes = \App\Support\VisaPlaybook::notes($application->destination_country, $status);

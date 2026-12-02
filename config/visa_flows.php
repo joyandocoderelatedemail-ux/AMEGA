@@ -13,6 +13,8 @@
  *  - pays_visa_fee:     AMEGA pays the visa fee out (after its own admin approval) before submission
  *  - appearance:        whether the embassy asks for an appointment and biometrics
  *  - asks_inviter:      the file records whether the client has an inviter (Step 0 lists the inviter's documents)
+ *  - stage_tasks:       the destination's tick-list in config/visa_playbooks.php is shown on each stage, and the stage
+ *                       moves on only once every item is ticked
  */
 return [
 
@@ -32,6 +34,28 @@ return [
         'pays_visa_fee' => true,
         'appearance' => false,
         'asks_inviter' => true,
+    ],
+
+    // New Zealand Visa Application Process, Operational Workflow (December 2026). Its 13 steps fit the stages
+    // here: assessment and visa type (1-3), payment and agreement (4), documents (5), the online application
+    // prepared with the client (6-11, ticked off in config/visa_playbooks.php), submission with the visa fee (12),
+    // the result (13). AMEGA pays the visa fee online, as for the UAE; there is no embassy appearance.
+    'New Zealand' => [
+        'stages' => ['pending', 'agreement', 'requirements', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Initial Assessment',
+            1 => 'Visa Type Selection & Admin Approval',
+            2 => 'Payment & Service Agreement',
+            3 => 'Document Collection & Status Monitoring',
+            4 => 'Application Preparation',
+            5 => 'Final Submission & Visa Fee Payment',
+            6 => 'Results',
+        ],
+        'document_statuses' => true,
+        'pays_visa_fee' => true,
+        'appearance' => false,
+        'asks_inviter' => true,
+        'stage_tasks' => true,
     ],
 
 ];

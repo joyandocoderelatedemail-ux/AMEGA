@@ -16,6 +16,30 @@ $assessment = [
 ];
 
 return [
+    // New Zealand Visa Application Process (December 2026), steps 6 to 11: the online application, prepared with the client.
+    'New Zealand' => [
+        'portal' => 'Immigration New Zealand online services (with a RealMe account)',
+        'fees' => ['Visa fee: paid online on submission (AMEGA pays it, after the admin approves it)'],
+        'tasks' => [
+            'drafting' => [
+                'details_complete' => 'Application details complete: everything needed for the New Zealand application gathered',
+                'portal_account' => 'New Zealand visa portal account created or accessed (RealMe and Immigration New Zealand online services)',
+                'group_chat' => 'Client group chat created for updates, document follow-ups and coordination',
+                'form_drafted' => "Online application drafted from the applicant's information and documents",
+                'docs_uploaded' => 'Supporting documents uploaded to the New Zealand visa portal',
+                'client_review' => 'Application sent to the client for review, and the client confirmed it',
+            ],
+        ],
+        'notes' => [
+            'drafting' => [
+                'Immigration New Zealand online application portal: https://www.immigration.govt.nz/formshelp/skilled-migrant/online-services-login',
+                'RealMe account registration: https://www.realme.govt.nz/',
+            ],
+            'lodged' => ['Submit the application online only once the client has approved it, then pay the New Zealand visa fee.'],
+            'result' => ['Immigration New Zealand decides: Approved (visa granted) or Declined (visa not granted).'],
+        ],
+    ],
+
     'Australia' => [
         'portal' => 'ImmiAccount',
         'fees' => ['Visa fee: AUD 202.80 (Subclass 600)'],

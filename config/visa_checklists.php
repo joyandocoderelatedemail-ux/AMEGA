@@ -282,13 +282,61 @@ return [
         ], $minor),
     ],
 
-    'New Zealand' => [
-        'nz_tourist' => $variant('Tourist', 'tourist', [
-            $origPassport, $passportCopy, $photos, $form, $psaBirth, $psaMarriage,
-            $income('income', 'Proof of financial support', 'Bank certification with bank statements for the past 3 months'),
-            $prevVisa, $govId, $flightHotel, $coverLetter,
-        ], [
-            $spPassport, $spInvitation, $spIncome(), $spRelationshipDocs, $spRelationship, $r('sp_residence', 'Proof of residence'),
-        ], $minor),
-    ],
+    // New Zealand Visa Document Checklist (December 2026): by visa type and who pays. Its own flow is in config/visa_flows.php.
+    'New Zealand' => (function () use ($r, $variant): array {
+        $applicant = fn (bool $employed) => [
+            $r('passport_copy', 'Passport copy', ['doc' => 'passport_scan']),
+            $r('photos', 'Passport-size photo'),
+            $r('bank_statements', 'Bank statements for the past 6 months'),
+            $r('bank_cert', 'Bank certificate addressed to the New Zealand Embassy'),
+            $r('psa_birth', 'Birth certificate'),
+            $r('psa_marriage', 'Marriage certificate, if married', ['optional' => true]),
+            $r('gov_id', 'National ID or any government-issued ID'),
+            ...($employed
+                ? [$r('employment_cert', 'COE'), $r('company_id', 'Company ID')]
+                : [$r('employment_cert', 'Certificate of Employment (COE), if employed', ['optional' => true])]),
+            $r('itr', 'Latest ITR'),
+            ...($employed ? [] : [$r('business_reg', 'Business registration and proof of business, if business owner', ['optional' => true])]),
+            $r('ties', 'Proof of ties to the Philippines / proof of property ownership'),
+            // Additional requirements for all applicants.
+            $r('student_docs', 'Student: Certificate of Enrollment and copy of School ID', ['optional' => true]),
+            $r('senior_id', 'Senior Citizen: copy of Senior Citizen ID', ['optional' => true]),
+        ];
+        $inviter = fn (bool $sponsoring) => [
+            $r('sp_invitation', $sponsoring ? 'Invitation and sponsorship letter' : 'Invitation letter'),
+            $r('sp_passport', 'Passport copy'),
+            $r('sp_nz_status', 'New Zealand residence status / visa proof'),
+            $r('sp_address', 'Proof of residential address'),
+            $r('sp_relationship', 'Proof of relationship, if applicable', ['optional' => true]),
+            ...($sponsoring ? [
+                $r('sp_income', 'Proof of income / financial capacity'),
+                $r('sp_bank_statements', 'Bank statements, if applicable', ['optional' => true]),
+            ] : []),
+        ];
+        $sponsor = [
+            $r('sp_passport', 'Passport copy'),
+            $r('sp_residence_id', 'Residence ID copy, if foreign national', ['optional' => true]),
+            $r('sp_employment_cert', 'COE, if employed', ['optional' => true]),
+            $r('sp_itr', 'Latest ITR'),
+            $r('sp_business_reg', 'Business registration and proof of business, if business owner', ['optional' => true]),
+            $r('sp_bank_statements', 'Bank statements for the past 6 months'),
+            $r('sp_bank_cert', 'Bank certificate addressed to the New Zealand Embassy'),
+            $r('sp_relationship', 'Proof of relationship to the applicant'),
+        ];
+        $company = [
+            $r('sp_business_reg', 'Business registration'),
+            $r('sp_rep_id', 'Passport or ID copy of company representative'),
+            $r('sp_bank_statements', 'Bank statements for the past 6 months'),
+        ];
+        $note = 'All documents must be submitted as clear and readable scanned copies. Additional documents may be required depending on the applicant\'s circumstances or upon request. Verify requirements against the latest official Immigration New Zealand guidelines.';
+
+        return [
+            // The key of the earlier single New Zealand list, so a file opened on it keeps its checklist.
+            'nz_tourist' => $variant('Tourist Visa – Self-Funded', 'tourist', $applicant(false), [], null, $note),
+            'nz_tourist_sponsored' => $variant('Tourist Visa – Sponsored', 'tourist', $applicant(false), $sponsor, null, $note),
+            'nz_visit_relatives' => $variant('Visiting Relatives – Self-Funded', 'family', $applicant(false), $inviter(false), null, $note),
+            'nz_visit_relatives_sponsored' => $variant('Visiting Relatives – Sponsored by Inviter', 'family', $applicant(false), $inviter(true), null, $note),
+            'nz_business' => $variant('Business Visa – Company Sponsored', 'business', $applicant(true), $company, null, $note),
+        ];
+    })(),
 ];
