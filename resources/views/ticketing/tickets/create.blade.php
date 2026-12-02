@@ -3843,7 +3843,7 @@ function bookingWizard(config) {
             const seq = this.stepSequence;
             if (this.stepIndex < seq.length - 1) {
                 this.currentStep = seq[this.stepIndex + 1];
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                window.scrollTo({ top: 0, behavior: 'instant' });
             }
         },
 
@@ -3851,7 +3851,7 @@ function bookingWizard(config) {
             if (this.stepIndex > 0) {
                 this.clearErrors();
                 this.currentStep = this.stepSequence[this.stepIndex - 1];
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                window.scrollTo({ top: 0, behavior: 'instant' });
             }
         },
 

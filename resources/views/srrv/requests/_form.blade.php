@@ -83,7 +83,7 @@
         rate() { return this.fees[this.restamping ? 'restamping' : (this.downgrading ? 'downgrading' : 'cancellation')]; },
         money(n) { return Number(n).toLocaleString('en-US', { minimumFractionDigits: 2 }); },
      }"
-     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); window.scrollTo({ top: 0, behavior: 'smooth' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
+     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
      class="space-y-6">
 
     @unless ($showAll)

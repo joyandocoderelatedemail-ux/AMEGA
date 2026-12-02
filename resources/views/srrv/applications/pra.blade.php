@@ -63,7 +63,7 @@
     @endif
 
     <div x-data="{ step: {{ $startStep }}, first: 1, last: {{ array_key_last($steps) }}, locked: {{ $reached }}, visited: @js(range(1, $reached)), titles: @js($steps) }"
-         x-init="$watch('step', value => { const url = new URL(location.href); url.searchParams.set('step', value); history.replaceState(history.state, '', url); window.scrollTo({ top: 0, behavior: 'smooth' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
+         x-init="$watch('step', value => { const url = new URL(location.href); url.searchParams.set('step', value); history.replaceState(history.state, '', url); window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
          class="space-y-6">
 
         @include('srrv.partials._stepper', ['steps' => $steps, 'startStep' => $startStep, 'pillIcon' => 'landmark', 'pillText' => 'PRA Submission · '.$a->reference])

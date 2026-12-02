@@ -78,7 +78,7 @@
 <div class="max-w-5xl mx-auto">
     <form method="POST" action="{{ route('visa.applications.store') }}" novalidate
           x-data="visaWizard({{ Js::from($state) }}, {{ $startStep }}, {{ Js::from(array_values($steps)) }})"
-          x-init="$watch('step', () => { window.scrollTo({ top: 0, behavior: 'smooth' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
+          x-init="$watch('step', () => { window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
           class="space-y-6">
         @csrf
         @include('visa-assistance.visit-visa._copied-from')

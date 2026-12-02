@@ -77,7 +77,7 @@
      gateStep: {{ \App\Support\SrrvForms::APPROVAL_STEP }}, locked: {{ $lockAt ?? 'null' }}, step: {{ $startStep }}, all: {{ $showAll ? 'true' : 'false' }}, first: {{ $firstStep }}, last: {{ array_key_last($steps) }}, visited: [{{ $startStep }}], titles: @js($steps) }"
      @input="if (/^form\[(spouse|child_\d)_name\]$/.test($event.target.name || '')) deps = countDeps()"
      {{-- The step goes in the address (?step=), which the page opens on, so a refresh stays on it. --}}
-     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); const url = new URL(location.href); url.searchParams.set('step', value); history.replaceState(history.state, '', url); window.scrollTo({ top: 0, behavior: 'smooth' }); $nextTick(() => window.lucide && lucide.createIcons()); })" class="space-y-6">
+     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); const url = new URL(location.href); url.searchParams.set('step', value); history.replaceState(history.state, '', url); window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })" class="space-y-6">
 
     @unless ($showAll)
     @include('srrv.partials._stepper', ['pillIcon' => 'file-badge', 'pillText' => ($classLocked ? ($currentClass === 'courtesy' ? 'SRRV Courtesy' : 'SRRV Classic') : 'SRRV Application').' · '.($app ? $app->reference : 'New retiree file')])

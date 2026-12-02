@@ -48,7 +48,7 @@
         stepTitles: {{ Js::from(array_values($steps)) }},
         go(n) {
             this.step = Math.min(Math.max(n, 1), this.stepTitles.length);
-            this.$nextTick(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); window.lucide && lucide.createIcons(); });
+            this.$nextTick(() => { window.scrollTo({ top: 0, behavior: 'instant' }); window.lucide && lucide.createIcons(); });
         },
         travelType: {{ Js::from(old('travel_type', $ticket->travel_type)) }},
         tripType: {{ Js::from(old('trip_type', $ticket->trip_type)) }},

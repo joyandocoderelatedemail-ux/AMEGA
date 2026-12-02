@@ -169,7 +169,7 @@
 @endphp
 <div x-data="{ step: {{ $startStep }}, first: {{ $firstStep }}, last: {{ array_key_last($steps) }}, all: {{ $showAll ? 'true' : 'false' }}, visited: [{{ $startStep }}], titles: @js($steps), acknowledged: {{ old('acknowledged') ? 'true' : 'false' }}, changed: {{ $printReady ? 'false' : 'true' }} }"
      @input="changed = true" @change="changed = true"
-     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); window.scrollTo({ top: 0, behavior: 'smooth' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
+     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
      class="space-y-6">
 
     <!-- Step header and progress, as in the ticketing wizard: one bar per step, olive for the current one -->

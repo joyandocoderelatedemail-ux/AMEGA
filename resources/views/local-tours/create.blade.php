@@ -14,7 +14,7 @@
 @section('content')
 <form method="POST" action="{{ route('local-tours.bookings.store') }}" class="space-y-6"
       x-data="{ step: {{ $startStep }} }"
-      x-init="$watch('step', () => { window.scrollTo({ top: 0, behavior: 'smooth' }); $nextTick(() => window.lucide && lucide.createIcons()); })">
+      x-init="$watch('step', () => { window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })">
     @csrf
     <a href="{{ route('local-tours.dashboard') }}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900">
         <i data-lucide="arrow-left" class="w-4 h-4"></i>

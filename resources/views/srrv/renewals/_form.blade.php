@@ -90,7 +90,7 @@
         locked: {{ $renewal?->card_printed_at ? 'null' : 4 }},
         step: {{ $startStep }}, all: {{ $showAll ? 'true' : 'false' }}, first: {{ $firstStep }}, last: {{ array_key_last($steps) }}, visited: [{{ $startStep }}], titles: @js($steps)
      }"
-     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); const url = new URL(location.href); url.searchParams.set('step', value); history.replaceState(history.state, '', url); window.scrollTo({ top: 0, behavior: 'smooth' }); $nextTick(() => window.lucide && lucide.createIcons()); })" class="space-y-6">
+     x-init="$watch('step', value => { if (! visited.includes(value)) visited.push(value); const url = new URL(location.href); url.searchParams.set('step', value); history.replaceState(history.state, '', url); window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })" class="space-y-6">
 
     @unless ($showAll)
     @include('srrv.partials._stepper', ['pillIcon' => 'calendar-check', 'pillText' => ($currentClass === 'courtesy' ? 'Courtesy ID Renewal' : 'Classic ID Renewal').' · '.($renewal ? ($renewal->reference ?? $renewal->retiree_name) : 'New renewal')])
