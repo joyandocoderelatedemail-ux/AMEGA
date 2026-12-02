@@ -289,13 +289,17 @@ class CashierController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        return view('cashier.visa-index', ['files' => $files, 'paid' => $paid]);
+        // Visa fees AMEGA pays out (the UAE) that an admin approved: the cashier pays them and records the receipt.
+        $payouts = $paid ? collect() : VisaApplication::withoutGlobalScope(OwnFilesScope::class)->awaitingPayout()
+            ->with(['creator:id,name', 'payoutReviewedBy:id,name'])->latest('visa_payout_reviewed_at')->get();
+
+        return view('cashier.visa-index', ['files' => $files, 'paid' => $paid, 'payouts' => $payouts]);
     }
 
     public function visaShow(int $file): View
     {
         $file = $this->visaFile($file);
-        $file->load(['payments.receivedBy', 'creator', 'reviewedBy']);
+        $file->load(['payments.receivedBy', 'creator', 'reviewedBy', 'payoutRequestedBy', 'payoutReviewedBy']);
 
         return view('cashier.visa-show', ['file' => $file, 'blockedReason' => VisaPaymentRecorder::blockedReason($file)]);
     }
@@ -325,6 +329,52 @@ class CashierController extends Controller
         return redirect()->route('cashier.visa.show', $file->id)->with('success', $file->outstandingBalance() > 0
             ? "Payment recorded on {$file->reference}. Balance: {$file->currency} ".number_format($file->outstandingBalance(), 2).'.'
             : "Payment recorded. {$file->reference} is paid in full.");
+    }
+
+    /**
+     * The visa fee AMEGA pays out on a file (the UAE), once an admin approved it: the cashier pays it and records the
+     * date, the receipt or reference number, and the receipt itself. The file can then be submitted.
+     */
+    public function visaPayout(Request $request, int $file): RedirectResponse
+    {
+        $file = $this->visaFile($file);
+
+        if ($file->visa_payout_status !== 'approved' || $file->visa_paid_out_at !== null || $file->status === 'cancelled') {
+            return back()->with('error', match (true) {
+                $file->visa_paid_out_at !== null => 'The visa fee payment is already recorded.',
+                $file->status === 'cancelled' => 'This file is cancelled.',
+                default => 'The admin must approve the visa fee payment before it is paid.',
+            });
+        }
+
+        $validated = $request->validate([
+            'visa_paid_out_at' => ['required', 'date', 'before_or_equal:today'],
+            'visa_payout_reference' => ['required', 'string', 'max:100'],
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+            'cashier_acknowledged' => ['accepted'],
+        ], [
+            'visa_payout_reference.required' => 'Enter the receipt or reference number of the visa fee payment.',
+            'receipt.required' => 'Upload the receipt of the visa fee payment.',
+            'cashier_acknowledged.accepted' => 'Tick the acknowledgement to confirm the payment details are correct.',
+        ]);
+
+        $receipt = $request->file('receipt');
+        $file->documents()->create([
+            'document_type' => 'visa_fee_receipt',
+            'file_path' => $receipt->store("visa/{$file->reference}", DocumentStorage::diskName()),
+            'original_name' => $receipt->getClientOriginalName(),
+            'file_size' => $receipt->getSize(),
+            'mime_type' => $receipt->getClientMimeType(),
+            'status' => 'uploaded',
+        ]);
+        $file->forceFill([
+            'visa_paid_out_at' => $validated['visa_paid_out_at'],
+            'visa_payout_reference' => $validated['visa_payout_reference'],
+        ])->save();
+
+        ActivityLogger::log('Cashier', 'PAYOUT_RECORDED', "Paid the visa fee of {$file->currency} ".number_format((float) $file->visa_payout_amount, 2)." on {$file->reference} (ref. {$validated['visa_payout_reference']})");
+
+        return redirect()->route('cashier.visa.show', $file->id)->with('success', 'Visa fee payment recorded. The agent can now submit the application.');
     }
 
     /** SRRV applications and ID renewals: approved, with money to collect; or (?paid=1) paid in full. */

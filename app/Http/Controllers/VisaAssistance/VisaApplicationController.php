@@ -924,44 +924,6 @@ class VisaApplicationController extends Controller
         return back()->with('success', 'The visa fee payment is sent to the admin for approval.');
     }
 
-    /** Record the visa fee AMEGA paid, once the admin approved it: the date, the receipt or reference no. and its scan. */
-    public function recordPayout(Request $request, VisaApplication $application): RedirectResponse
-    {
-        if ($locked = $this->releasedRefusal($application)) {
-            return $locked;
-        }
-        if ($application->visa_payout_status !== 'approved' || $application->visa_paid_out_at !== null) {
-            return back()->with('error', $application->visa_paid_out_at ? 'The visa fee payment is already recorded.' : 'The admin must approve the visa fee payment before it is paid.');
-        }
-
-        $validated = $request->validate([
-            'visa_paid_out_at' => ['required', 'date', 'before_or_equal:today'],
-            'visa_payout_reference' => ['required', 'string', 'max:100'],
-            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
-        ], [
-            'visa_payout_reference.required' => 'Enter the receipt or reference number of the visa fee payment.',
-            'receipt.required' => 'Upload the receipt of the visa fee payment.',
-        ]);
-
-        $receipt = $request->file('receipt');
-        $application->documents()->create([
-            'document_type' => 'visa_fee_receipt',
-            'file_path' => $receipt->store("visa/{$application->reference}", DocumentStorage::diskName()),
-            'original_name' => $receipt->getClientOriginalName(),
-            'file_size' => $receipt->getSize(),
-            'mime_type' => $receipt->getClientMimeType(),
-            'status' => 'uploaded',
-        ]);
-        $application->forceFill([
-            'visa_paid_out_at' => $validated['visa_paid_out_at'],
-            'visa_payout_reference' => $validated['visa_payout_reference'],
-        ])->save();
-
-        ActivityLogger::log('Visa Assistance', 'PAYOUT_RECORDED', "Paid the visa fee of {$application->currency} ".number_format((float) $application->visa_payout_amount, 2)." on {$application->reference} (ref. {$validated['visa_payout_reference']})");
-
-        return back()->with('success', 'Visa fee payment recorded. The application can now be submitted.');
-    }
-
     /** The visa duration, for a destination priced by it (config/visa_flows.php): required, and one it offers. */
     private function visaDuration(array $validated): ?int
     {

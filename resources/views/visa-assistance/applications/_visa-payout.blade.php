@@ -1,6 +1,6 @@
 {{--
     The visa fee AMEGA pays out, on a flow with VisaFlow 'pays_visa_fee' (the UAE): the agent asks for it once the client
-    has paid in full, an admin approves it (or returns it), then the agent records the payment with its receipt.
+    has paid in full, an admin approves it (or returns it), then the cashier pays it and records the receipt.
     Expects $application, $field, $label, $button.
 --}}
 @php
@@ -19,7 +19,7 @@
         } }}">{{ match (true) {
             $application->visa_paid_out_at !== null => 'Paid',
             $payout === 'requested' => 'Waiting for admin approval',
-            $payout === 'approved' => 'Approved: pay and record it',
+            $payout === 'approved' => 'Approved: with the cashier',
             $payout === 'returned' => 'Returned by the admin',
             default => 'Not requested',
         } }}</span>
@@ -28,22 +28,8 @@
     @if ($application->visa_paid_out_at)
         <p class="text-xs text-emerald-800">Paid on {{ $application->visa_paid_out_at->format('M j, Y') }} · ref. {{ $application->visa_payout_reference }}@if ($application->payoutReviewedBy) · approved by {{ $application->payoutReviewedBy->name }}@endif</p>
     @elseif ($payout === 'approved')
-        <form method="POST" action="{{ route('visa.applications.visa-payout.record', $application) }}" enctype="multipart/form-data" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-            @csrf
-            <div>
-                <label for="visa_paid_out_at" class="{{ $label }}">Paid on *</label>
-                <input id="visa_paid_out_at" type="date" name="visa_paid_out_at" required max="{{ now()->toDateString() }}" value="{{ old('visa_paid_out_at') }}" class="{{ $field }}">
-            </div>
-            <div>
-                <label for="visa_payout_reference" class="{{ $label }}">Receipt / reference no. *</label>
-                <input id="visa_payout_reference" type="text" name="visa_payout_reference" required maxlength="100" value="{{ old('visa_payout_reference') }}" class="{{ $field }}">
-            </div>
-            <div>
-                <label for="visa_payout_receipt" class="{{ $label }}">Receipt (PDF or image) *</label>
-                <input id="visa_payout_receipt" type="file" name="receipt" required accept=".pdf,.jpg,.jpeg,.png,.webp" class="block w-full text-xs text-dark/70">
-            </div>
-            <div class="sm:col-span-3"><button type="submit" class="{{ $button }}"><i data-lucide="banknote" class="w-4 h-4"></i> Record visa fee payment</button></div>
-        </form>
+        {{-- AMEGA's own money: the cashier pays it and records the receipt (Cashier > Visa Assistance). --}}
+        <p class="text-xs text-dark/70">Approved by {{ $application->payoutReviewedBy?->name ?? 'an admin' }}{{ $application->visa_payout_reviewed_at ? ' on '.$application->visa_payout_reviewed_at->format('M j, Y g:i A') : '' }}. The cashier pays the visa fee and records the receipt; the application can be submitted once it is recorded.</p>
     @elseif ($payout === 'requested')
         <p class="text-xs text-dark/70">Asked by {{ $application->payoutRequestedBy?->name ?? 'an agent' }}{{ $application->visa_payout_requested_at ? ' on '.$application->visa_payout_requested_at->format('M j, Y g:i A') : '' }}. Pay it only once an admin approves it on Visa Approvals.</p>
     @else

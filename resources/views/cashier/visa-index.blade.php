@@ -26,6 +26,32 @@
         </form>
     </div>
 
+    {{-- Visa fees AMEGA pays out (the UAE) that an admin approved: the cashier pays them and records the receipt. --}}
+    @if ($payouts->isNotEmpty())
+        <div class="bg-white rounded-xl border border-amber-200 overflow-hidden">
+            <div class="px-5 py-3 border-b border-amber-200 bg-amber-50/60">
+                <h2 class="text-sm font-semibold text-slate-900">Visa fees to pay out <span class="ml-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs">{{ $payouts->count() }}</span></h2>
+                <p class="text-xs text-slate-600">Approved by an admin: pay the visa fee, then record it with the receipt.</p>
+            </div>
+            <ul class="divide-y divide-slate-200">
+                @foreach ($payouts as $payoutFile)
+                    <li class="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <p class="text-sm font-semibold text-slate-900"><span class="font-mono text-xs">{{ $payoutFile->reference }}</span> · {{ $payoutFile->client_name }}</p>
+                            <p class="text-xs text-slate-500">{{ collect([$payoutFile->destination_country, 'Agent: '.($payoutFile->creator?->name ?? '—'), $payoutFile->payoutReviewedBy ? 'approved by '.$payoutFile->payoutReviewedBy->name : null])->filter()->implode(' · ') }}</p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-sm font-semibold text-slate-900 whitespace-nowrap">{{ $money($payoutFile, $payoutFile->visa_payout_amount ?? $payoutFile->visa_fee) }}</span>
+                            <a href="{{ route('cashier.visa.show', $payoutFile->id) }}#payout" class="inline-flex items-center gap-2 h-9 px-3 rounded-lg bg-navy-700 text-white hover:bg-navy-800 text-sm font-semibold whitespace-nowrap">
+                                <i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i><span>Pay out</span>
+                            </a>
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
         @if ($files->isEmpty())
             <p class="px-5 py-12 text-center text-sm text-slate-500">{{ request('search') ? 'No visa files match your search.' : ($paid ? 'No paid visa files yet.' : 'No approved visa files are waiting for payment.') }}</p>
