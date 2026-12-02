@@ -18,7 +18,13 @@
             <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
             <span>Local tours</span>
         </a>
-        <h1 class="mt-2 text-2xl font-bold text-slate-900 font-mono">{{ $file->reference }}</h1>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-2xl font-bold text-slate-900 font-mono">{{ $file->reference }}</h1>
+            <a href="{{ route('cashier.local-tours.soa', $file->id) }}" target="_blank" rel="noopener"
+               class="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-navy-700 text-white text-sm font-semibold hover:bg-navy-800">
+                <i class="fa-solid fa-file-invoice" aria-hidden="true"></i><span>Statement of Account</span>
+            </a>
+        </div>
         <p class="text-sm text-slate-500">
             {{ $file->lead_guest_name }} · {{ $file->tourLabel() }}{{ $file->travel_date ? ' · '.$file->travel_date->format('M j, Y') : '' }} · {{ $file->guestsLabel() }}
             · Agent: {{ $file->creator?->name ?? '—' }}

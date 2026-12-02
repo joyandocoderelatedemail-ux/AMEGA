@@ -218,3 +218,18 @@ test('nobody can clear a Visa Extension row the cashier took money on, the admin
 
     expect($sheet->fresh()->extensionAt(1)->exists)->toBeTrue()->and((float) $sheet->fresh()->extensionAt(1)->estimated_cost)->toBe(2930.0);
 });
+
+test('the cashier prints a Statement of Account for a case, with its terms schedule', function () {
+    [, , $cashier, $case] = eccAtCashier($this);
+    $this->actingAs($cashier)->post(route('cashier.payment-plan', ['case', $case->id, 'ecc']), ['payment_type' => 'terms', 'terms_payments' => 2, 'terms_days' => 30]);
+    $this->actingAs($cashier)->post(route('cashier.immigration.cases.store', ['ecc', $case->id]), ['amount' => 1250, 'method' => 'cash', 'reference' => 'OR-9', 'cashier_acknowledged' => 1]);
+
+    $this->actingAs($cashier)->get(route('cashier.immigration.cases.show', ['ecc', $case->id]))->assertOk()
+        ->assertSee(route('cashier.immigration.cases.soa', ['ecc', $case->id]), false);
+
+    $this->actingAs($cashier)->get(route('cashier.immigration.cases.soa', ['ecc', $case->id]))->assertOk()
+        ->assertSee('SOA-'.$case->reference())->assertSee('ECC service fee')->assertSee('Terms')
+        ->assertSee('Payment schedule')->assertSee('Final payment')->assertSee('₱2,500.00')->assertSee('₱1,250.00')->assertSee('OR-9');
+
+    $this->actingAs($cashier)->get(route('cashier.immigration.cases.soa', ['nope', $case->id]))->assertNotFound();
+});

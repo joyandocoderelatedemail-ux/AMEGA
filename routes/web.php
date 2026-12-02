@@ -729,12 +729,16 @@ Route::middleware(['auth', 'cashier'])->prefix('cashier')->name('cashier.')->gro
     Route::post('/immigration/cases/{kind}/{id}', [CashierController::class, 'immigrationCaseStore'])->where(['kind' => '[a-z]+', 'id' => '[0-9]+'])->middleware('throttle:30,1')->name('immigration.cases.store');
     Route::get('/immigration/{extension}', [CashierController::class, 'immigrationShow'])->whereNumber('extension')->name('immigration.show');
     Route::post('/immigration/{extension}', [CashierController::class, 'immigrationStore'])->whereNumber('extension')->middleware('throttle:30,1')->name('immigration.store');
+    // The client's Statement of Account for a Visa Extension row or a case, printable at any time.
+    Route::get('/immigration/{extension}/soa', [CashierController::class, 'immigrationSoa'])->whereNumber('extension')->name('immigration.soa');
+    Route::get('/immigration/cases/{kind}/{id}/soa', [CashierController::class, 'immigrationCaseSoa'])->where(['kind' => '[a-z]+', 'id' => '[0-9]+'])->name('immigration.cases.soa');
     Route::get('/notifications', fn () => response()->json(TicketNotifications::forCashier()))
         ->middleware('throttle:120,1')->name('notifications');
     // Visa Assistance files the admin approved: the cashier takes their payments.
     Route::get('/visa', [CashierController::class, 'visa'])->name('visa.index');
     Route::get('/visa/{file}', [CashierController::class, 'visaShow'])->whereNumber('file')->name('visa.show');
     Route::post('/visa/{file}', [CashierController::class, 'visaStore'])->whereNumber('file')->middleware('throttle:30,1')->name('visa.store');
+    Route::get('/visa/{file}/soa', [CashierController::class, 'visaSoa'])->whereNumber('file')->name('visa.soa');
     // New SRRV applications the admin approved: the cashier takes their payments.
     Route::get('/srrv', [CashierController::class, 'srrv'])->name('srrv.index');
     Route::get('/srrv/{file}', [CashierController::class, 'srrvShow'])->whereNumber('file')->name('srrv.show');
@@ -752,6 +756,7 @@ Route::middleware(['auth', 'cashier'])->prefix('cashier')->name('cashier.')->gro
     Route::get('/local-tours', [CashierController::class, 'localTours'])->name('local-tours.index');
     Route::get('/local-tours/{file}', [CashierController::class, 'localTourShow'])->whereNumber('file')->name('local-tours.show');
     Route::post('/local-tours/{file}', [CashierController::class, 'localTourStore'])->whereNumber('file')->middleware('throttle:30,1')->name('local-tours.store');
+    Route::get('/local-tours/{file}/soa', [CashierController::class, 'localTourSoa'])->whereNumber('file')->name('local-tours.soa');
     // Corporate accounts receivable: tickets charged to a company's account, its payments and statements.
     Route::get('/receivables', [CorporateReceivableController::class, 'index'])->name('receivables.index');
     Route::get('/receivables/{corporate}', [CorporateReceivableController::class, 'show'])->whereNumber('corporate')->name('receivables.show');

@@ -184,3 +184,18 @@ test('a phone number shared by two clients who gave different emails does not me
     $this->actingAs($cashier)->get(route('cashier.accounts', ['search' => 'Penduko']))->assertOk()
         ->assertSee('1 account found')->assertSee('TKT-NOEMAIL-1')->assertSee('TKT-NOEMAIL-2');
 });
+
+test('a visa file\'s Statement of Account lists its fees in the file\'s currency and its payments', function () {
+    $cashier = User::factory()->create(['role' => 'cashier']);
+    $visa = lookupVisa(User::factory()->create(['role' => 'visa_assistance']), [
+        'currency' => 'USD', 'service_fee' => 150, 'visa_fee' => 100, 'total_amount' => 250, 'amount_paid' => 100,
+    ]);
+    $visa->payments()->create(['amount' => 100, 'method' => 'cash', 'reference' => 'OR-55', 'received_by' => $cashier->id, 'received_at' => now()]);
+
+    $this->actingAs($cashier)->get(route('cashier.visa.show', $visa->id))->assertOk()->assertSee(route('cashier.visa.soa', $visa->id), false);
+
+    $this->actingAs($cashier)->get(route('cashier.visa.soa', $visa->id))->assertOk()
+        ->assertSee('Statement of Account')->assertSee('SOA-'.$visa->reference)->assertSee('Juan Dela Cruz')
+        ->assertSee('Service fee')->assertSee('Visa fee')->assertSee('USD 250.00')->assertSee('USD 150.00')->assertSee('OR-55')
+        ->assertDontSee('Rush processing');
+});

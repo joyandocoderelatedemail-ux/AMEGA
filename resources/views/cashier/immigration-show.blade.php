@@ -19,7 +19,13 @@
             <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
             <span>Immigration</span>
         </a>
-        <h1 class="mt-2 text-2xl font-bold text-slate-900 font-mono">{{ $title }}</h1>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-2xl font-bold text-slate-900 font-mono">{{ $title }}</h1>
+            <a href="{{ $soaUrl }}" target="_blank" rel="noopener"
+               class="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-navy-700 text-white text-sm font-semibold hover:bg-navy-800">
+                <i class="fa-solid fa-file-invoice" aria-hidden="true"></i><span>Statement of Account</span>
+            </a>
+        </div>
         <p class="text-sm text-slate-500">
             {{ $subtitle }}
             · Agent: {{ $file->acknowledgedBy?->name ?? '—' }}

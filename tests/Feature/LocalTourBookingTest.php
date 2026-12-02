@@ -383,3 +383,16 @@ it('puts an Upload button beside each task that comes with a document, but not b
     $html = $this->actingAs($agent)->get(route('local-tours.bookings.show', $booking))->assertOk()->getContent();
     expect($html)->toContain('form="task-upload-supplier_settled"')->toContain('form="task-upload-confirmation_received"');
 });
+
+it('prints a Statement of Account for a local tour booking at the cashier', function () {
+    $cashier = User::factory()->create(['role' => 'cashier']);
+    $booking = localTourBooking(localToursAgent(), ['status' => 'voucher']);
+    $booking->forceFill(['approval_status' => 'approved', 'reviewed_at' => now()])->save();
+    $this->actingAs($cashier)->post(route('cashier.local-tours.store', $booking->id), ['amount' => 4000, 'method' => 'cash', 'reference' => 'OR-88', 'cashier_acknowledged' => '1']);
+
+    $this->get(route('cashier.local-tours.show', $booking->id))->assertOk()->assertSee(route('cashier.local-tours.soa', $booking->id), false);
+
+    $this->get(route('cashier.local-tours.soa', $booking->id))->assertOk()
+        ->assertSee('SOA-'.$booking->reference)->assertSee('Juan Dela Cruz')->assertSee($booking->tourLabel())->assertSee('2 adults, 1 child')
+        ->assertSee('₱9,000.00')->assertSee('₱4,000.00')->assertSee('₱5,000.00')->assertSee('OR-88');
+});

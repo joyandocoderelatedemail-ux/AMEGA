@@ -127,3 +127,16 @@ test('the cashier\'s Immigration tab shows a red count of approved files still o
     $this->actingAs($cashier)->post(route('cashier.immigration.store', $row->id), ['amount' => 1930, 'method' => 'cash', 'cashier_acknowledged' => 1]);
     expect(TicketNotifications::waitingForCashier()['immigration'])->toBe(0);
 });
+
+test('the cashier prints a Statement of Account for a Visa Extension, with its payments', function () {
+    [$admin, $cashier, $sheet, $row] = unpaidExtension($this);
+    $this->actingAs($admin)->post(route('admin.immigration-approvals.approve', ['extensions', $sheet->id]), ['admin_acknowledged' => 1]);
+    $this->actingAs($cashier)->post(route('cashier.immigration.store', $row->id), ['amount' => 1000, 'method' => 'cash', 'reference' => 'OR-77', 'cashier_acknowledged' => 1]);
+
+    $this->actingAs($cashier)->get(route('cashier.immigration.show', $row->id))->assertOk()
+        ->assertSee('Statement of Account')->assertSee(route('cashier.immigration.soa', $row->id), false);
+
+    $this->actingAs($cashier)->get(route('cashier.immigration.soa', $row->id))->assertOk()
+        ->assertSee('Statement of Account')->assertSee($row->fresh()->soa_or_number)->assertDontSee('SOA-SOA-')->assertSee('1st Visa Extension (29 days)')->assertSee('Minjun Kim')->assertSee('M123456')
+        ->assertSee('₱2,930.00')->assertSee('₱1,000.00')->assertSee('₱1,930.00')->assertSee('OR-77');
+});

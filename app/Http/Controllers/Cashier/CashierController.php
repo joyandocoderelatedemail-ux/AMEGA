@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -623,6 +624,7 @@ class CashierController extends Controller
             'blockedReason' => ImmigrationExtensionPaymentRecorder::blockedReason($row),
             'storeUrl' => route('cashier.immigration.store', $row->id),
             'planUrl' => route('cashier.payment-plan', ['extension', $row->id]),
+            'soaUrl' => route('cashier.immigration.soa', $row->id),
         ]);
     }
 
@@ -670,6 +672,7 @@ class CashierController extends Controller
             'blockedReason' => ImmigrationCasePaymentRecorder::blockedReason($case),
             'storeUrl' => route('cashier.immigration.cases.store', [$kind, $id]),
             'planUrl' => route('cashier.payment-plan', ['case', $id, $kind]),
+            'soaUrl' => route('cashier.immigration.cases.soa', [$kind, $id]),
         ]);
     }
 
@@ -693,6 +696,98 @@ class CashierController extends Controller
 
         return redirect()->route('cashier.immigration.cases.show', [$kind, $id])->with('success', "Payment recorded on {$case->reference()}. The agent can now file it with the BI."
             .($balance > 0 ? ' Balance: ₱'.number_format($balance, 2).'.' : ' Paid in full.'));
+    }
+
+    /** A Visa Extension row's Statement of Account: the extension's estimated cost and the cashier's payments. */
+    public function immigrationSoa(int $extension): View
+    {
+        $row = $this->extensionRow($extension);
+        $row->load(['payments.receivedBy', 'acknowledgedBy', 'client' => fn ($q) => $q->withoutGlobalScopes()]);
+
+        $service = $row->ordinal.' Visa Extension'.($row->duration ? ' ('.$row->duration.')' : '');
+
+        return $this->statement($row, $row->soa_or_number ?? 'Visa Extension', $service, $row->client, $row->acknowledgedBy?->name,
+            [[$service, (float) $row->estimated_cost, (float) $row->amount_paid]], route('cashier.immigration.show', $row->id));
+    }
+
+    /** An immigration case's Statement of Account: the case fee and the cashier's payments. */
+    public function immigrationCaseSoa(string $kind, int $id): View
+    {
+        $case = $this->immigrationCase($kind, $id);
+        $case->load(['payments.receivedBy', 'acknowledgedBy', 'client' => fn ($q) => $q->withoutGlobalScopes()]);
+        $label = ImmigrationCases::kinds()[ImmigrationCases::kindOf($case)]['label'];
+
+        return $this->statement($case, $case->reference(), $label, $case->client, $case->acknowledgedBy?->name,
+            [[$label.' service fee', (float) $case->fee, (float) $case->amount_paid]], route('cashier.immigration.cases.show', [$kind, $id]));
+    }
+
+    /** A Visa Extension row's or a case's statement: the client is the immigration folder. */
+    private function statement(Model $file, string $reference, string $service, ?ImmigrationClient $client, ?string $preparedBy, array $lines, string $backUrl): View
+    {
+        return view('cashier.statement', [
+            'file' => $file,
+            'reference' => $reference,
+            'service' => $service,
+            'clientName' => $client?->full_name,
+            'contact' => [$client?->mobile_number, $client?->email],
+            'passport' => $client?->passport_number,
+            'preparedBy' => $preparedBy,
+            'currency' => 'PHP',
+            'total' => (float) collect($lines)->sum(1),
+            'paid' => (float) collect($lines)->sum(2),
+            'lines' => $lines,
+            'backUrl' => $backUrl,
+        ]);
+    }
+
+    /** A visa file's Statement of Account: its fees, in the file's currency, and the cashier's payments. */
+    public function visaSoa(int $file): View
+    {
+        $file = $this->visaFile($file);
+        $file->load(['payments.receivedBy', 'creator']);
+        $lines = collect([
+            'Service fee' => $file->service_fee, 'Visa fee' => $file->visa_fee, 'Rush processing' => $file->rush_fee,
+            'Travel insurance' => $file->insurance_fee, 'eTravel' => $file->etravel_fee,
+        ])->filter(fn ($amount) => (float) $amount > 0)->map(fn ($amount, string $label): array => [$label, (float) $amount, null])->values()->all();
+
+        return view('cashier.statement', [
+            'file' => $file,
+            'reference' => $file->reference,
+            'service' => collect([VisaApplication::SERVICE_LABELS[$file->service_type] ?? $file->service_type, $file->destination_country])->filter()->implode(' · '),
+            'clientName' => $file->client_name,
+            'contact' => [$file->client_phone, $file->client_email],
+            'passport' => null,
+            'preparedBy' => $file->creator?->name,
+            'currency' => $file->currency ?: 'PHP',
+            'total' => (float) $file->total_amount,
+            'paid' => (float) $file->amount_paid,
+            // No fee breakdown on file (an older file): one line for the whole amount.
+            'lines' => $lines ?: [['Visa assistance', (float) $file->total_amount, null]],
+            'backUrl' => route('cashier.visa.show', $file->id),
+        ]);
+    }
+
+    /** A local tour booking's Statement of Account: the tour, its guests and date, and the cashier's payments. */
+    public function localTourSoa(int $file): View
+    {
+        $file = $this->localTourFile($file);
+        $file->load(['payments.receivedBy', 'creator']);
+        $guests = (int) $file->adults.' '.Str::plural('adult', (int) $file->adults).((int) $file->children > 0 ? ', '.(int) $file->children.' '.Str::plural('child', (int) $file->children) : '');
+
+        return view('cashier.statement', [
+            'file' => $file,
+            'reference' => $file->reference,
+            'service' => $file->tourLabel(),
+            'clientName' => $file->lead_guest_name,
+            'contact' => [$file->contact_phone, $file->contact_email],
+            'passport' => null,
+            'preparedBy' => $file->creator?->name,
+            'currency' => 'PHP',
+            'total' => (float) $file->total_amount,
+            'paid' => (float) $file->amount_paid,
+            'lines' => [[$file->tourLabel().' · '.$guests.($file->travel_date ? ' · '.$file->travel_date->format('M j, Y') : ''), (float) $file->total_amount, (float) $file->amount_paid]],
+            'backUrl' => route('cashier.local-tours.show', $file->id),
+        ]);
     }
 
     /**
