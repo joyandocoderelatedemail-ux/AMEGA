@@ -133,7 +133,7 @@ class LocalTourApprovalController extends Controller
                     'note' => $booking->review_note,
                     'at' => $at,
                     'sort' => $at?->timestamp ?? 0,
-                    'url' => route('local-tours.bookings.show', $booking),
+                    'url' => route('local-tours.bookings.show', [$booking, 'preview' => 1]),
                     'search' => implode(' ', [$booking->reference, $booking->tourLabel(), $booking->lead_guest_name, $booking->acknowledgedBy?->name]),
                 ];
             })->values();

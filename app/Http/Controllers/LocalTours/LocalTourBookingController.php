@@ -97,8 +97,13 @@ class LocalTourBookingController extends Controller
         return redirect()->route('local-tours.bookings.show', $booking)->with('success', "{$booking->reference} is opened. Start with the supplier's availability and rates.");
     }
 
-    public function show(LocalTourBooking $booking): View
+    public function show(Request $request, LocalTourBooking $booking): View
     {
+        // ?preview=1: the booking read-only, as an approver reviews it, with Approve and Return.
+        if ($request->boolean('preview')) {
+            return view('local-tours.preview', ['booking' => $booking->load(['creator:id,name', 'reviewedBy:id,name', 'documents'])]);
+        }
+
         return view('local-tours.show', [
             'booking' => $booking->load(['creator:id,name', 'reviewedBy:id,name', 'documents', 'payments.receivedBy:id,name']),
         ]);
