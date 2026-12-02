@@ -12,9 +12,26 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // A run that failed on the index (MyISAM caps a key at 1000 bytes) left the table without it:
+        // shorten payable_type and add the index instead of creating the table again.
+        if (Schema::hasTable('immigration_case_payments')) {
+            Schema::table('immigration_case_payments', function (Blueprint $table) {
+                $table->string('payable_type', 100)->change();
+            });
+
+            if (! Schema::hasIndex('immigration_case_payments', 'imm_case_payments_payable_idx')) {
+                Schema::table('immigration_case_payments', function (Blueprint $table) {
+                    $table->index(['payable_type', 'payable_id'], 'imm_case_payments_payable_idx');
+                });
+            }
+
+            return;
+        }
+
         Schema::create('immigration_case_payments', function (Blueprint $table) {
             $table->id();
-            $table->string('payable_type');
+            // 100 characters (a model class name): at 255, the index passes MyISAM's 1000-byte key limit in utf8mb4.
+            $table->string('payable_type', 100);
             $table->unsignedBigInteger('payable_id');
             $table->decimal('amount', 12, 2);
             $table->string('method', 30);
