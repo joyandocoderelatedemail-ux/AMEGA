@@ -5,7 +5,33 @@
      * ECC: what the Emigration Clearance Certificate application form (ARD04.QF.003) asks
      * beyond steps 1 and 2, the trip in particular, then the checklist.
      */
-    $value = fn (string $key) => old("petition.details.$key", $petition->detail($key));
+    /*
+     * A new ECC starts from what the client's file already holds: their profile (sex, spouse, ACR I-Card),
+     * the folder's visa expiry, and the latest admission from another case (a re-stamping, or another
+     * petition). Every box stays editable; a saved ECC shows only what was saved.
+     */
+    $prefill = [];
+    if (! $petition->exists) {
+        $profile = $client->user_id ? \App\Models\User::find($client->user_id) : null;
+        $restamping = $client->restampings->sortByDesc('id')->first();
+        $otherDetail = fn (string $key) => $client->petitions->sortByDesc('id')->map(fn ($case) => $case->detail($key))->filter()->first();
+        $hasAcr = $client->documentFor('acr_icard') !== null || filled($profile?->acr_number);
+
+        $prefill = array_filter([
+            'sex' => ['male' => 'M', 'female' => 'F'][strtolower((string) $profile?->gender)] ?? null,
+            'spouse_name' => $profile?->spouse_name ?: $otherDetail('spouse_name'),
+            'other_name_1' => $otherDetail('other_name_1'),
+            // A client with a Visa Extension ledger is on a tourist visa.
+            'present_status' => $restamping?->admission_status ?: ($otherDetail('present_status')
+                ?: ($client->extensions->isNotEmpty() ? '9(A) Temporary Visitor' : null)),
+            'arrival_date' => $restamping?->arrival_date ?: $otherDetail('arrival_date'),
+            'last_day_of_stay' => $client->visa_expiry_date?->format('Y-m-d'),
+            'landline' => $restamping?->landline ?: $otherDetail('landline'),
+            'registered_alien' => $hasAcr ? '1' : null,
+            'by_representative' => $client->by_representative ? '1' : null,
+        ], fn ($v) => filled($v));
+    }
+    $value = fn (string $key) => old("petition.details.$key", $petition->detail($key) ?? ($prefill[$key] ?? null));
     $section = 'font-heading text-sm font-bold text-dark uppercase tracking-wider';
 
     $input = function (string $key, string $text, string $placeholder = '') use ($value, $field, $label): string {
@@ -31,6 +57,9 @@
         <div class="border-b border-gray-100 pb-2">
             <h3 id="step-ecc" class="{{ $section }}">ECC Details</h3>
             <p class="text-[11px] text-dark/50 mt-0.5">What the ECC application form (ARD04.QF.003) asks beyond steps 1 and 2. These print on the form.</p>
+            @if ($prefill)
+                <p class="text-[11px] text-emerald-700 font-semibold mt-1">Filled in from the client's file where we have it. Check each box and correct anything that changed.</p>
+            @endif
         </div>
 
         <div>
