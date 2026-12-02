@@ -47,8 +47,9 @@
         <button type="button" class="ghost" onclick="window.close()">Close</button>
     </div>
 
-    <div class="sheet">
-        <div class="brand">
+    <x-letterhead>
+<div class="sheet lh-host">
+        <div class="brand lh-replaced">
             <strong>AMEGA</strong>
             <span>Travel and Tours Services &middot; Immigration Counter</span>
         </div>
@@ -88,5 +89,6 @@
             <div><div class="filled">{{ now()->format('M d, Y') }}</div><div class="line">Date</div></div>
         </div>
     </div>
+</x-letterhead>
 </body>
 </html>

@@ -52,8 +52,9 @@
        onclick="if (history.length <= 1) { window.close(); setTimeout(() => { location.href = this.href; }, 300); return false; }">{{ $saved ? 'Back to file' : 'Back to the application' }}</a>
 </div>
 
-<div class="sheet">
-    <div class="brand">
+<x-letterhead>
+<div class="sheet lh-host">
+    <div class="brand lh-replaced">
         <strong>AMEGA</strong>
         <span>Travel and Tours Services &middot; PRA-SRRV Counter</span>
     </div>
@@ -91,6 +92,7 @@
         <div><div class="filled">{{ now()->format('M d, Y') }}</div><div class="line">Date</div></div>
     </div>
 </div>
+</x-letterhead>
 
 </body>
 </html>

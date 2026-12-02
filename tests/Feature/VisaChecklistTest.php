@@ -245,7 +245,7 @@ test('the service agreement prints filled from the file and the client profile',
         ->assertSee('FIVE THOUSAND SIX HUNDRED PESOS')->assertSee('PhP 5,600.00')
         ->assertSee('PhP 2,000.00')->assertSee('PhP 3,600.00')
         ->assertSee('Zam Reyes')
-        ->assertSee('images/visa/agreement-letterhead.png', false);
+        ->assertSee('images/letterhead/amega-a4.jpg', false);
 });
 
 test('the service agreement lists only what the client availed; the blank one keeps the whole list', function () {

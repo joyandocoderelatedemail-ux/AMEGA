@@ -86,7 +86,7 @@
     <span>{{ $blank ? 'Blank agreement, to fill in by hand.' : 'Filled from the file.' }} Click any underlined field to change it before printing.</span>
 </div>
 
-<img class="letterhead" src="{{ asset('images/visa/agreement-letterhead.png') }}" alt="">
+<img class="letterhead" src="{{ asset('images/letterhead/amega-a4.jpg') }}" alt="">
 
 <div class="paper">
 <img class="screen-logo" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO 2_UPDATED.png') }}" alt="AMEGA Travel and Tours Services">

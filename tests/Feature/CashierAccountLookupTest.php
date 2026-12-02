@@ -197,5 +197,5 @@ test('a visa file\'s Statement of Account lists its fees in the file\'s currency
     $this->actingAs($cashier)->get(route('cashier.visa.soa', $visa->id))->assertOk()
         ->assertSee('Statement of Account')->assertSee('SOA-'.$visa->reference)->assertSee('Juan Dela Cruz')
         ->assertSee('Service fee')->assertSee('Visa fee')->assertSee('USD 250.00')->assertSee('USD 150.00')->assertSee('OR-55')
-        ->assertDontSee('Rush processing');
+        ->assertDontSee('Rush processing')->assertSee('images/letterhead/amega-a4.jpg', false);
 });

@@ -64,10 +64,11 @@
     <span class="hint">Up to date as of now. Print it again any time.</span>
 </div>
 
-<main class="sheet">
+<x-letterhead>
+<main class="sheet lh-host">
     <header class="letterhead">
-        <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
-        <span class="tagline">Endless Possibilities in Travel and Tourism</span>
+        <img class="lh-replaced" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
+        <span class="tagline lh-replaced">Endless Possibilities in Travel and Tourism</span>
         <span class="reference">{{ $soaNumber }}</span>
     </header>
 
@@ -145,6 +146,7 @@
         Amega Travel and Tours Services · This statement shows the account as of the date above.
     </footer>
 </main>
+</x-letterhead>
 
 </body>
 </html>

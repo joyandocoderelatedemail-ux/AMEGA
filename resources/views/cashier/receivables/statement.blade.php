@@ -59,11 +59,12 @@
     <button type="button" onclick="window.print()">Print statement</button>
 </div>
 
-<div class="sheet">
+<x-letterhead>
+<div class="sheet lh-host">
     <div class="content">
         <div class="letterhead">
-            <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
-            <span class="tagline">Endless Possibilities in Travel and Tourism</span>
+            <img class="lh-replaced" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
+            <span class="tagline lh-replaced">Endless Possibilities in Travel and Tourism</span>
             <span class="ref">{{ $number }}</span>
         </div>
 
@@ -176,6 +177,7 @@
         www.amegatravelandtour.com &nbsp;|&nbsp; Facebook: @AmegaTravel
     </div>
 </div>
+</x-letterhead>
 
 </body>
 </html>

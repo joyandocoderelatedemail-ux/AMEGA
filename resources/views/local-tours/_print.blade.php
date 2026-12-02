@@ -12,6 +12,8 @@
         main { max-width: 190mm; margin: 0 auto; background: #fff; padding: 12mm; }
         .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; border-bottom: 2px solid #003B95; padding-bottom: 4mm; }
         .head img { height: 14mm; width: auto; }
+        /* The title block stays on the right when the letterhead replaces the logo. */
+        .head > div { margin-left: auto; }
         .head h1 { font-size: 15pt; margin: 0; color: #003B95; text-align: right; }
         .head p { margin: 1mm 0 0; font-size: 9.5pt; text-align: right; }
         h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: .04em; color: #003B95; margin: 6mm 0 2mm; }
@@ -26,14 +28,15 @@
         .sign div { flex: 1; border-top: 1px solid #111; padding-top: 1.5mm; text-align: center; }
         .footer { margin-top: 8mm; padding-top: 3mm; border-top: 1px solid #cbd5e1; text-align: center; font-size: 8.5pt; color: #334155; line-height: 1.5; }
         .print { position: fixed; top: 8px; right: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
-        @media print { body { background: #fff; } main { padding: 0; max-width: none; } .print { display: none; } li, tr { break-inside: avoid; } }
+        @media print { body { background: #fff; } main { padding: 0; max-width: none; } .print { display: none; } th, td { padding: 1.3mm 2.5mm; } .sign { margin-top: 12mm; } li, tr { break-inside: avoid; } }
     </style>
 </head>
 <body>
 <button class="print" onclick="window.print()">Print</button>
-<main>
+<x-letterhead>
+<main class="lh-host">
     <div class="head">
-        <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="AMEGA Travel and Tours Services">
+        <img class="lh-replaced" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="AMEGA Travel and Tours Services">
         <div>
             <h1>@yield('heading')</h1>
             @yield('meta')
@@ -42,12 +45,13 @@
 
     @yield('content')
 
-    <footer class="footer">
+    <footer class="footer lh-replaced">
         Unit 1, Astrofield Building, Balibago, Angeles City 2009 Pampanga, Philippines<br>
         +63 992 922 5733 &nbsp;|&nbsp; +63 949 9900 663 &nbsp;|&nbsp; +63 961 645 9703<br>
         sales@amegatravelandtour.com<br>
         www.amegatravelandtour.com &nbsp;|&nbsp; Facebook: @AmegaTravel
     </footer>
 </main>
+</x-letterhead>
 </body>
 </html>

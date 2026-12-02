@@ -4,7 +4,9 @@
     <meta charset="utf-8">
     <title>Quotation {{ $quotation->quote_number }}</title>
     <style>
-        @page { size: A4 portrait; margin: 12mm 18mm 30mm; }
+        /* The letterhead's logo ends 22 mm down and its footer starts at 271 mm: every page keeps clear of both. */
+        @page { size: A4 portrait; margin: 30mm 18mm 29mm; }
+        .page-letterhead { position: fixed; top: -30mm; left: -18mm; width: 210mm; height: 297mm; z-index: -1; }
 
         body { margin: 0; font-family: "DejaVu Sans", sans-serif; color: #1F2937; font-size: 9pt; line-height: 1.4; }
         table { border-collapse: collapse; }
@@ -15,7 +17,7 @@
         .letterhead .tagline { font-size: 8pt; font-style: italic; color: #003B95; border-left: 1.5px solid #003B95; padding-left: 10px; white-space: nowrap; }
         .reference { font-size: 7.5pt; color: #6B7280; text-align: right; white-space: nowrap; width: 1%; }
 
-        h1 { text-align: center; font-size: 15pt; letter-spacing: 2px; color: #003B95; margin: 7mm 0 5mm; }
+        h1 { text-align: center; font-size: 15pt; letter-spacing: 2px; color: #003B95; margin: 2mm 0 5mm; }
 
         table.meta { width: 100%; margin-bottom: 5mm; }
         table.meta td { vertical-align: top; padding: 0; width: 50%; }
@@ -45,25 +47,17 @@
         .signatures .line { border-bottom: 1px solid #111827; min-height: 8mm; text-align: center; font-weight: bold; text-transform: uppercase; padding-bottom: 1mm; }
         .signatures .caption { text-align: center; margin-top: 2mm; font-size: 8pt; }
 
-        .footer { position: fixed; left: 0; right: 0; bottom: -20mm; text-align: center; font-size: 7.5pt; color: #4B5563; line-height: 1.45; padding-top: 4mm; border-top: 1px solid #E5E7EB; }
     </style>
 </head>
 <body>
 
-<div class="footer">
-    Unit 1, Astrofield Building, Balibago, Angeles City 2009 Pampanga, Philippines<br>
-    +63 992 922 5733 &nbsp;|&nbsp; +63 949 9900 663 &nbsp;|&nbsp; +63 961 645 9703<br>
-    sales@amegatravelandtour.com<br>
-    www.amegatravelandtour.com &nbsp;|&nbsp; Facebook: @AmegaTravel
-</div>
+@if ($letterhead)
+    <img class="page-letterhead" src="{{ $letterhead }}" alt="">
+@endif
 
 <table class="letterhead">
     <tr>
-        @if ($logo)
-            <td style="width: 1%; padding-right: 10px;"><img src="{{ $logo }}" alt="Amega Travel and Tours Services"></td>
-        @endif
-        <td class="tagline">Endless Possibilities in Travel and Tourism</td>
-        <td class="reference">Immigration Services · {{ $quotation->quote_number }}</td>
+        <td class="reference" style="width: auto;">Immigration Services · {{ $quotation->quote_number }}</td>
     </tr>
 </table>
 

@@ -32,7 +32,8 @@ test('the acknowledgement lists what is ticked on screen, for the client to sign
         ->assertSee('ACKNOWLEDGMENT OF DOCUMENTS')->assertSee('Minjun Kim')->assertSee('M123456')->assertSee('ECC')
         ->assertSee($ecc['photos'])->assertSee($ecc['passport_copy'])
         ->assertDontSee($ecc['departure_ticket'])->assertDontSee('not_an_item')
-        ->assertSee('Received by (AMEGA staff)')->assertSee('Ana Staff');
+        ->assertSee('Received by (AMEGA staff)')->assertSee('Ana Staff')
+        ->assertSee('images/letterhead/amega-a4.jpg', false);
 });
 
 test('a sheet not saved yet prints with the name typed on screen', function () {

@@ -18,6 +18,8 @@
         main { max-width: 190mm; margin: 0 auto; background: #fff; padding: 12mm; }
         .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; border-bottom: 2px solid #003B95; padding-bottom: 4mm; }
         .head img { height: 14mm; width: auto; }
+        /* The title block stays on the right when the letterhead replaces the logo. */
+        .head > div { margin-left: auto; }
         .head h1 { font-size: 15pt; margin: 0; color: #003B95; text-align: right; }
         .head p { margin: 1mm 0 0; font-size: 9.5pt; text-align: right; }
         h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: .04em; color: #003B95; margin: 6mm 0 2mm; }
@@ -30,14 +32,15 @@
         .sign div { flex: 1; border-top: 1px solid #111; padding-top: 1.5mm; text-align: center; }
         .footer { margin-top: 8mm; padding-top: 3mm; border-top: 1px solid #cbd5e1; text-align: center; font-size: 8.5pt; color: #334155; line-height: 1.5; }
         .print { position: fixed; top: 8px; right: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
-        @media print { body { background: #fff; } main { padding: 0; max-width: none; } .print { display: none; } }
+        @media print { body { background: #fff; } main { padding: 0; max-width: none; } .print { display: none; } th, td { padding: 1.3mm 2.5mm; } .sign { margin-top: 12mm; } }
     </style>
 </head>
 <body>
 <button class="print" onclick="window.print()">Print</button>
-<main>
+<x-letterhead>
+<main class="lh-host">
     <div class="head">
-        <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="AMEGA Travel and Tours Services">
+        <img class="lh-replaced" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="AMEGA Travel and Tours Services">
         <div>
             <h1>Booking Voucher</h1>
             <p><strong>{{ $booking->reference }}</strong></p>
@@ -105,5 +108,6 @@
         www.amegatravelandtour.com &nbsp;|&nbsp; Facebook: @AmegaTravel
     </footer>
 </main>
+</x-letterhead>
 </body>
 </html>
