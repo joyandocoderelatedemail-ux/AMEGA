@@ -1,7 +1,7 @@
 {{--
     Shared by the Immigration and SRRV service agreements (SRRV_IMMIGRATION_SERVICES_AGREEMENT.docx):
-    long bond paper (8.5 x 13 in, the size of the agreement's letterhead), the letterhead repeated on
-    every printed page, the screen-only toolbar, and the underlined fields and tick boxes. Every
+    A4 paper with AMEGA's A4 letterhead (images/letterhead/amega-a4.jpg) behind every printed page and behind
+    the first page on screen, the screen-only toolbar, and the underlined fields and tick boxes. Every
     underlined field can be typed in, and every box ticked, before printing.
     $title: the browser title. $links: [label, url] pairs for the toolbar.
 --}}
@@ -9,18 +9,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ $title }}</title>
 <style>
-    @page { size: 8.5in 13in; margin: 0; }
+    @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; }
     html, body { margin: 0; }
     body { background: #E9EDF3; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 10.5pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .paper { position: relative; width: 8.5in; min-height: 13in; margin: 18px auto; background: #fff; box-shadow: 0 2px 12px rgba(0, 0, 0, .12); }
-    /* On screen only the letterhead's logo shows; printed, each page gets the whole letterhead behind the text. */
-    .screen-logo { position: absolute; top: 0.32in; left: 0.42in; height: 0.5in; }
+    .paper { position: relative; width: 210mm; min-height: 297mm; margin: 18px auto; background: #fff url('{{ asset('images/letterhead/amega-a4.jpg') }}') top center / 210mm 297mm no-repeat; box-shadow: 0 2px 12px rgba(0, 0, 0, .12); }
+    /* On screen the letterhead sits behind the first page; printed, each page gets it behind the text. Its logo
+       ends 22 mm down and its footer starts at 271 mm: the empty header and footer rows keep the text clear. */
+    .screen-logo { display: none; }
     .letterhead { display: none; }
     table.layout { width: 100%; border-collapse: collapse; }
-    table.layout > thead td { height: 1.15in; padding: 0; }
-    table.layout > tfoot td { height: 1.55in; padding: 0; }
-    table.layout > tbody > tr > td { padding: 0 0.85in; vertical-align: top; }
+    table.layout > thead td { height: 30mm; padding: 0; }
+    table.layout > tfoot td { height: 29mm; padding: 0; }
+    table.layout > tbody > tr > td { padding: 0 18mm; vertical-align: top; }
     h1 { text-align: center; font-size: 15pt; margin: 0 0 2px; letter-spacing: .3px; }
     .subtitle { text-align: center; font-weight: bold; margin: 0 0 10px; }
     h2 { font-size: 10.5pt; margin: 12px 0 5px; text-transform: uppercase; break-after: avoid; }
@@ -49,7 +50,7 @@
     .signatures { display: flex; justify-content: space-between; gap: 0.8in; margin-top: 0.45in; }
     .signatures > div { flex: 1; text-align: center; }
     .signatures .name { font-weight: bold; border-bottom: 1px solid #000; min-height: 1.4em; outline: none; }
-    .toolbar { width: 8.5in; margin: 18px auto 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font: 12px Arial, sans-serif; color: #475569; }
+    .toolbar { width: 210mm; margin: 18px auto 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font: 12px Arial, sans-serif; color: #475569; }
     .toolbar a, .toolbar button { font: bold 12px Arial, sans-serif; padding: 9px 16px; border-radius: 8px; border: 0; background: #003B95; color: #fff; cursor: pointer; text-decoration: none; }
     .toolbar a.ghost { background: #fff; color: #003B95; border: 1px solid #003B95; }
     @media print {
@@ -57,7 +58,7 @@
         .toolbar { display: none; }
         .paper { margin: 0; box-shadow: none; background: none; min-height: 0; }
         .screen-logo { display: none; }
-        .letterhead { display: block; position: fixed; top: 0; left: 0; width: 8.5in; height: 13in; z-index: -1; }
+        .letterhead { display: block; position: fixed; top: 0; left: 0; width: 210mm; height: 297mm; z-index: -1; }
         .fill:focus, .cell:focus { background: none; }
         .box { cursor: default; }
     }

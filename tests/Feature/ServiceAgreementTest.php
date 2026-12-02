@@ -27,7 +27,7 @@ test('the immigration agreement is filled from the folder and ticks the transact
         ->and($html)->toContain('12 Rizal St, Angeles City')->and($html)->toContain('Ana Agent')
         ->and($html)->toContain('<span class="box">✓</span>Emigration Clearance Certificate (ECC) Exit Clearance')
         ->and($html)->toContain('<span class="box"></span>Visa Downgrading')
-        ->and($html)->toContain('images/agreements/services-letterhead.jpg');
+        ->and($html)->toContain('images/letterhead/amega-a4.jpg')->toContain('size: A4 portrait');
 
     // Visa Extension ticks Visa Updating.
     $this->actingAs($admin)->get(route('admin.client-sheets.agreement', ['clientSheet' => $client]))->assertOk()
