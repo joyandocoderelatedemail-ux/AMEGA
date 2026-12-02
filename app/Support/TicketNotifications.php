@@ -2,6 +2,10 @@
 
 namespace App\Support;
 
+use App\Models\ImmigrationClientExtension;
+use App\Models\ImmigrationOverstay;
+use App\Models\ImmigrationPetition;
+use App\Models\ImmigrationRestamping;
 use App\Models\LocalTourBooking;
 use App\Models\Scopes\OwnFilesScope;
 use App\Models\SrrvApplication;
@@ -48,17 +52,32 @@ class TicketNotifications
     /**
      * How many approved files wait for the cashier, by service: the badges on the cashier's tabs.
      *
-     * @return array{ticketing: int, visa: int, srrv: int, local_tours: int}
+     * @return array{ticketing: int, immigration: int, visa: int, srrv: int, local_tours: int}
      */
     public static function waitingForCashier(): array
     {
         return [
             'ticketing' => TicketBooking::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),
+            'immigration' => self::immigrationAwaitingPayment(),
             'visa' => VisaApplication::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),
             'srrv' => SrrvApplication::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count()
                 + SrrvRenewal::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),
             'local_tours' => LocalTourBooking::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),
         ];
+    }
+
+    /**
+     * Immigration files the admin approved with money still owed: Visa Extension rows (on their estimated cost)
+     * and every case (on its fee). The same rule as the cashier's Immigration list.
+     */
+    public static function immigrationAwaitingPayment(): int
+    {
+        $owing = fn (string $cost) => fn ($query) => $query->where('approval_status', 'approved')
+            ->where($cost, '>', 0)->whereRaw("COALESCE(amount_paid, 0) < {$cost}");
+
+        return ImmigrationClientExtension::withoutGlobalScopes()->where($owing('estimated_cost'))->count()
+            + collect([ImmigrationOverstay::class, ImmigrationRestamping::class, ImmigrationPetition::class])
+                ->sum(fn (string $model): int => $model::withoutGlobalScopes()->where($owing('fee'))->count());
     }
 
     /**

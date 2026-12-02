@@ -65,7 +65,7 @@ class AdminNotifications
                     'type' => 'payment',
                     'at' => now(),
                     'title' => $counts['cashier_payments'].' '.($counts['cashier_payments'] === 1 ? 'file is' : 'files are').' waiting for payment at the cashier',
-                    'detail' => collect(['Ticketing' => $waiting['ticketing'], 'Visa Assistance' => $waiting['visa'], 'PRA-SRRV' => $waiting['srrv'], 'Local Tours' => $waiting['local_tours']])
+                    'detail' => collect(['Ticketing' => $waiting['ticketing'], 'Immigration' => $waiting['immigration'], 'Visa Assistance' => $waiting['visa'], 'PRA-SRRV' => $waiting['srrv'], 'Local Tours' => $waiting['local_tours']])
                         ->filter()->map(fn (int $count, string $service) => "{$service} {$count}")->implode(' · '),
                     'url' => route('cashier.dashboard'),
                 ]);

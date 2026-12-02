@@ -2,6 +2,7 @@
 
 use App\Models\ImmigrationClient;
 use App\Models\User;
+use App\Support\TicketNotifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 
@@ -108,4 +109,21 @@ test('the cashier sets a Visa Extension\'s payment type: downpayment, or terms w
     $this->actingAs($cashier)->post(route('cashier.payment-plan', ['extension', $row->id]), ['payment_type' => 'terms', 'terms_days' => 15])
         ->assertSessionHasErrors('terms_payments');
     $this->actingAs($cashier)->post(route('cashier.payment-plan', ['nope', $row->id]), ['payment_type' => 'full'])->assertNotFound();
+});
+
+test('the cashier\'s Immigration tab shows a red count of approved files still owing', function () {
+    [$admin, $cashier, $sheet, $row] = unpaidExtension($this);
+
+    // Waiting for the admin: not counted yet.
+    expect(TicketNotifications::waitingForCashier()['immigration'])->toBe(0);
+
+    $this->actingAs($admin)->post(route('admin.immigration-approvals.approve', ['extensions', $sheet->id]), ['admin_acknowledged' => 1]);
+    expect(TicketNotifications::waitingForCashier()['immigration'])->toBe(1);
+    $this->actingAs($cashier)->get(route('cashier.immigration'))->assertOk()->assertSee('title="1 waiting for payment"', false);
+
+    // A down payment still owes; paid in full drops it off.
+    $this->actingAs($cashier)->post(route('cashier.immigration.store', $row->id), ['amount' => 1000, 'method' => 'cash', 'cashier_acknowledged' => 1]);
+    expect(TicketNotifications::waitingForCashier()['immigration'])->toBe(1);
+    $this->actingAs($cashier)->post(route('cashier.immigration.store', $row->id), ['amount' => 1930, 'method' => 'cash', 'cashier_acknowledged' => 1]);
+    expect(TicketNotifications::waitingForCashier()['immigration'])->toBe(0);
 });

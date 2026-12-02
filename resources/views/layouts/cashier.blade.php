@@ -35,7 +35,7 @@
 
         $navTabs = [
             ['route' => 'cashier.dashboard', 'icon' => 'ticket', 'label' => 'Ticketing', 'count' => $waiting['ticketing'], 'active' => request()->routeIs('cashier.dashboard', 'cashier.paid', 'cashier.payments.*')],
-            ['route' => 'cashier.immigration', 'icon' => 'landmark', 'label' => 'Immigration', 'active' => request()->routeIs('cashier.immigration*')],
+            ['route' => 'cashier.immigration', 'icon' => 'landmark', 'label' => 'Immigration', 'count' => $waiting['immigration'], 'active' => request()->routeIs('cashier.immigration*')],
             ['route' => 'cashier.visa.index', 'icon' => 'stamp', 'label' => 'Visa Assistance', 'count' => $waiting['visa'], 'active' => request()->routeIs('cashier.visa.*')],
             ['route' => 'cashier.srrv.index', 'icon' => 'badge-check', 'label' => 'PRA-SRRV', 'count' => $waiting['srrv'], 'active' => request()->routeIs('cashier.srrv.*')],
             ['route' => 'cashier.local-tours.index', 'icon' => 'map', 'label' => 'Local Tours', 'count' => $waiting['local_tours'], 'active' => request()->routeIs('cashier.local-tours.*')],
