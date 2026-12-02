@@ -487,7 +487,8 @@ class VisaApplicationController extends Controller
         }
 
         if ($request->boolean('copy_documents')) {
-            foreach ($source->documents->where('document_type', '!=', 'signed_acknowledgement') as $document) {
+            // Signed papers belong to the file they were signed for, not to a copy of it.
+            foreach ($source->documents->whereNotIn('document_type', ['signed_acknowledgement', 'signed_agreement']) as $document) {
                 $disk = DocumentStorage::disk();
 
                 if (! $disk->exists($document->file_path)) {
@@ -1624,7 +1625,16 @@ class VisaApplicationController extends Controller
             'document_type' => ['required', 'in:'.implode(',', VisaApplicationDocument::DOCUMENT_TYPES)],
             'visa_applicant_id' => ['nullable', 'integer'],
             'remarks' => ['nullable', 'string', 'max:255'],
-            'file' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+            // One file, or several at once (a signed agreement scanned page by page).
+            'file' => ['required_without:files', 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+            'files' => ['required_without:file', 'nullable', 'array', 'max:20'],
+            'files.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+        ], [
+            'file.required_without' => 'Choose a file to upload.',
+            'files.required_without' => 'Choose the pages to upload.',
+            'files.max' => 'Upload at most 20 pages at a time.',
+            'files.*.mimes' => 'Each page must be a JPG, PNG, WEBP or PDF.',
+            'files.*.max' => 'Each page must be 10 MB or smaller.',
         ]);
 
         $applicantId = $validated['visa_applicant_id'] ?? null;
@@ -1632,25 +1642,27 @@ class VisaApplicationController extends Controller
             return back()->with('error', 'That applicant does not belong to this file.');
         }
 
-        $file = $request->file('file');
+        $files = $request->hasFile('files') ? $request->file('files') : [$request->file('file')];
         $folder = "visa/{$application->reference}";
-        $path = $file->store($folder, DocumentStorage::diskName());
 
-        $application->documents()->create([
-            'visa_applicant_id' => $applicantId,
-            'document_type' => $validated['document_type'],
-            // An "other" document says what it is.
-            'remarks' => $validated['document_type'] === 'other' ? ($validated['remarks'] ?? null) : null,
-            'file_path' => $path,
-            'original_name' => $file->getClientOriginalName(),
-            'file_size' => $file->getSize(),
-            'mime_type' => $file->getClientMimeType(),
-            'status' => 'uploaded',
-        ]);
+        foreach ($files as $file) {
+            $application->documents()->create([
+                'visa_applicant_id' => $applicantId,
+                'document_type' => $validated['document_type'],
+                // An "other" document says what it is.
+                'remarks' => $validated['document_type'] === 'other' ? ($validated['remarks'] ?? null) : null,
+                'file_path' => $file->store($folder, DocumentStorage::diskName()),
+                'original_name' => $file->getClientOriginalName(),
+                'file_size' => $file->getSize(),
+                'mime_type' => $file->getClientMimeType(),
+                'status' => 'uploaded',
+            ]);
+        }
 
-        ActivityLogger::log('Visa Assistance', 'UPLOAD_DOCUMENT', "Filed a {$validated['document_type']} document on {$application->reference}");
+        $count = count($files);
+        ActivityLogger::log('Visa Assistance', 'UPLOAD_DOCUMENT', "Filed {$count} {$validated['document_type']} ".($count === 1 ? 'document' : 'files')." on {$application->reference}");
 
-        return back()->with('success', 'Document filed.');
+        return back()->with('success', $count === 1 ? 'Document filed.' : "{$count} files filed.");
     }
 
     /**

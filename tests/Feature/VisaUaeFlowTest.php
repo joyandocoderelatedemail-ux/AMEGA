@@ -166,3 +166,33 @@ test('the Dubai price and files become the United Arab Emirates, with a 60-day p
         ->and($file->fresh()->destination_country)->toBe('United Arab Emirates')
         ->and(VisaPricingTier::forDuration('United Arab Emirates', 60)?->id)->toBe($rows[1]->id);
 });
+
+test('Step 2 takes the signed agreement as several pages at once, listed in order', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $agent = uaeAgent();
+    $file = uaeFile($this, $agent);
+    $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['file', $file->id]), ['admin_acknowledged' => 1])->assertSessionHas('success');
+    $file->forceFill(['status' => 'agreement'])->save();
+
+    $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertOk()
+        ->assertSee('Signed agreement (scan of every page)')->assertSee('name="files[]" multiple', false);
+
+    $this->post(route('visa.documents.store', $file), [
+        'document_type' => 'signed_agreement',
+        'files' => [UploadedFile::fake()->image('page-1.jpg'), UploadedFile::fake()->image('page-2.jpg'), UploadedFile::fake()->create('page-3.pdf', 50, 'application/pdf')],
+    ])->assertSessionHasNoErrors()->assertSessionHas('success', '3 files filed.');
+
+    $pages = $file->documents()->where('document_type', 'signed_agreement')->orderBy('id')->get();
+    expect($pages)->toHaveCount(3)->and($pages->pluck('original_name')->all())->toBe(['page-1.jpg', 'page-2.jpg', 'page-3.pdf']);
+    foreach ($pages as $page) {
+        Storage::disk(DocumentStorage::diskName())->assertExists($page->file_path);
+    }
+
+    $this->get(route('visa.applications.show', $file))->assertSeeInOrder(['Page 1', 'page-1.jpg', 'Page 2', 'page-2.jpg', 'Page 3', 'page-3.pdf'])->assertSee('Upload more pages');
+
+    // Only scans and PDFs, and at least one file.
+    $this->post(route('visa.documents.store', $file), ['document_type' => 'signed_agreement', 'files' => [UploadedFile::fake()->create('notes.docx', 10)]])
+        ->assertSessionHasErrors('files.0');
+    $this->post(route('visa.documents.store', $file), ['document_type' => 'signed_agreement'])->assertSessionHasErrors('files');
+    expect($file->documents()->where('document_type', 'signed_agreement')->count())->toBe(3);
+});

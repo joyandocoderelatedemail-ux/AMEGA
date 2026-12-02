@@ -25,6 +25,8 @@ class VisaApplicationDocument extends Model
         'photo',
         'visa_scan',
         'signed_acknowledgement',
+        // The client's signed service/booking agreement, scanned page by page (Step 2).
+        'signed_agreement',
         // The receipt for the visa fee AMEGA paid out (a flow with VisaFlow 'pays_visa_fee').
         'visa_fee_receipt',
         'other',

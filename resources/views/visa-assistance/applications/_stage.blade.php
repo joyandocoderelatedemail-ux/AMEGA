@@ -141,6 +141,31 @@
                     <button type="submit" class="{{ $button }}"><i data-lucide="pen-line" class="w-4 h-4"></i> Client signed the agreement</button>
                 </form>
             @endif
+
+            {{-- The signed agreement, scanned page by page and kept on the file --}}
+            @php $signedPages = $application->documents->where('document_type', 'signed_agreement')->sortBy('id')->values(); @endphp
+            <div class="mt-4">
+                <p class="{{ $label }}">Signed agreement (scan of every page)</p>
+                @foreach ($signedPages as $page)
+                    <p class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                        <i data-lucide="file-check" class="w-4 h-4 text-emerald-600"></i>
+                        <span class="font-semibold text-dark/60">Page {{ $loop->iteration }}</span>
+                        <a href="{{ route('visa.documents.download', [$page, 'inline' => 1]) }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">{{ $page->original_name }}</a>
+                        <span class="text-dark/50">uploaded {{ $page->created_at?->format('M d, Y g:i A') }}</span>
+                    </p>
+                @endforeach
+                <form method="POST" action="{{ route('visa.documents.store', $application) }}" enctype="multipart/form-data" class="m-0 flex flex-wrap items-center gap-2">
+                    @csrf
+                    <input type="hidden" name="document_type" value="signed_agreement">
+                    <label for="signed-agreement-files" class="sr-only">Scans of the signed agreement, every page</label>
+                    <input id="signed-agreement-files" type="file" name="files[]" multiple required accept=".jpg,.jpeg,.png,.webp,.pdf"
+                           class="text-xs text-dark/70 file:mr-3 file:px-3 file:py-2 file:rounded-xl file:border-0 file:bg-gray-100 file:text-dark/70 file:font-bold file:text-xs">
+                    <button type="submit" class="{{ $secondary }}"><i data-lucide="upload" class="w-4 h-4"></i> {{ $signedPages->isNotEmpty() ? 'Upload more pages' : 'Upload pages' }}</button>
+                </form>
+                <p class="mt-1 text-[11px] text-dark/50">Select all the pages at once (hold Ctrl to pick several), or one PDF of the whole agreement. Up to 20 files, 10 MB each.</p>
+                @error('files') <p class="mt-1 text-[11px] text-rose-600">{{ $message }}</p> @enderror
+                @error('files.*') <p class="mt-1 text-[11px] text-rose-600">{{ $message }}</p> @enderror
+            </div>
             @if ($application->isFeeFirst())
                 <div class="mt-4 pt-4 border-t border-gray-100">
                 {{-- E-Visa Step 2: the fee, then Send to Admin; approved, the cashier takes the payment --}}
