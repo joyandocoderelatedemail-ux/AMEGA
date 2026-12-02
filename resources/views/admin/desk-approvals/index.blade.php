@@ -66,6 +66,9 @@
                                             @if ($item['edit'] ?? false)
                                                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-[11px] font-bold text-amber-800"><i data-lucide="pencil-line" class="w-3 h-3"></i> {{ $tab === 'pending' ? 'Edit request' : 'Edit declined' }}</span>
                                             @endif
+                                            @if ($item['payout'] ?? false)
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-navy-200 bg-navy-50 text-[11px] font-bold text-navy-700"><i data-lucide="banknote" class="w-3 h-3"></i> Visa fee payment</span>
+                                            @endif
                                         </dd>
                                     </div>
                                     <div>
@@ -123,7 +126,7 @@
                         @elseif ($tab === 'pending')
                             <form x-show="mode === 'approve'" style="display: none" method="POST" action="{{ route($routePrefix.'.approve', [$item['kind'], $item['id']]) }}" class="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 border border-slate-200 px-4 py-3">
                                 @csrf
-                                @if (\App\Support\Commissions::visibleTo(auth()->user()))
+                                @if (\App\Support\Commissions::visibleTo(auth()->user()) && ! ($item['payout'] ?? false))
                                 <label class="flex items-center gap-2 text-sm text-slate-700">
                                     <span>Agent commission (₱)</span>
                                     <input type="number" name="commission" min="0" step="0.01" placeholder="0.00" aria-label="Agent commission in pesos (only admins see this)"
@@ -132,7 +135,7 @@
                                 @endif
                                 <label class="flex items-center gap-2 text-sm text-slate-700">
                                     <input type="checkbox" name="admin_acknowledged" value="1" class="w-4 h-4 rounded border-slate-300">
-                                    I reviewed the dates and details and they are correct.
+                                    {{ ($item['payout'] ?? false) ? 'I checked the visa fee amount and that the client has paid; AMEGA may pay it.' : 'I reviewed the dates and details and they are correct.' }}
                                 </label>
                                 <button type="submit" class="h-9 px-4 rounded-lg bg-navy-700 text-white text-sm font-semibold hover:bg-navy-800">Approve</button>
                             </form>

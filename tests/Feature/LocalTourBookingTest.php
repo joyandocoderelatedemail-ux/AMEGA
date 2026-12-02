@@ -331,3 +331,55 @@ it('shows the procedure page with the drivers and reminders', function () {
         ->assertSee('0921 248 5035')
         ->assertSee('Never confirm a booking to the client without supplier confirmation.');
 });
+
+it('prints the quotation and the booking agreement once there is a travel date and an amount quoted', function () {
+    $agent = localToursAgent();
+    $booking = localTourBooking($agent, ['total_amount' => 0]);
+
+    $this->actingAs($agent)->get(route('local-tours.bookings.quotation', $booking))->assertRedirect(route('local-tours.bookings.show', $booking));
+    $this->actingAs($agent)->get(route('local-tours.bookings.show', $booking))->assertDontSee(route('local-tours.bookings.quotation', $booking));
+
+    $booking->update(['total_amount' => 9500]);
+    $this->actingAs($agent)->get(route('local-tours.bookings.show', $booking))->assertSee(route('local-tours.bookings.agreement', $booking));
+    $this->actingAs($agent)->get(route('local-tours.bookings.quotation', $booking))->assertOk()
+        ->assertSee('Quotation')->assertSee('Puning Hot Spring')->assertSee('₱9,500.00')->assertSee('Valid until');
+    $this->actingAs($agent)->get(route('local-tours.bookings.agreement', $booking))->assertOk()
+        ->assertSee('Local Tour Booking Agreement')->assertSee('Juan Dela Cruz')->assertSee('Cancellation and refunds')->assertSee('Data Privacy Act of 2012');
+});
+
+it('counts the agreement as secured only once the signed copy is uploaded', function () {
+    $agent = localToursAgent();
+    $booking = localTourBooking($agent, ['status' => 'quotation']);
+
+    workStep($this->actingAs($agent), $booking, 'advance')->assertSessionHas('error', fn ($m) => str_contains($m, 'signed booking agreement'));
+    expect($booking->fresh())->status->toBe('quotation')->agreement_at->toBeNull();
+
+    $this->post(route('local-tours.documents.store', $booking), [
+        'kind' => 'signed_agreement',
+        'files' => [UploadedFile::fake()->create('agreement.pdf', 100, 'application/pdf')],
+    ])->assertSessionHas('success');
+    $this->get(route('local-tours.bookings.show', $booking))->assertSee('Signed agreement on file.');
+
+    workStep($this, $booking, 'advance')->assertSessionHas('success');
+    expect($booking->fresh())->status->toBe('guest_details')->agreement_at->not->toBeNull();
+});
+
+it('puts an Upload button beside each task that comes with a document, but not beside the guest details', function () {
+    $agent = localToursAgent();
+    $booking = localTourBooking($agent, ['status' => 'guest_details']);
+
+    // The guests' IDs are filed on the Documents card, not beside the guest details task.
+    $html = $this->actingAs($agent)->get(route('local-tours.bookings.show', $booking))->assertOk()->getContent();
+    expect($html)->not->toContain('task-upload-details_collected')
+        ->toContain('<option value="guest_id">');
+
+    $booking->update(['status' => 'quotation']);
+    $html = $this->actingAs($agent)->get(route('local-tours.bookings.show', $booking))->assertOk()->getContent();
+    expect($html)->toContain('form="task-upload-agreement_secured"')
+        ->toContain('name="kind" value="signed_agreement"')
+        ->not->toContain('<option value="signed_agreement">'); // uploaded beside its task, not from the card on this step
+
+    $booking->update(['status' => 'supplier']);
+    $html = $this->actingAs($agent)->get(route('local-tours.bookings.show', $booking))->assertOk()->getContent();
+    expect($html)->toContain('form="task-upload-supplier_settled"')->toContain('form="task-upload-confirmation_received"');
+});

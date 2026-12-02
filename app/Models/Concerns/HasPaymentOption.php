@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  */
 trait HasPaymentOption
 {
+    use HasPaymentPlan;
+
     public const PAYMENT_TYPES = [
         'full' => 'Full payment',
         'downpayment' => 'Downpayment',
@@ -21,6 +23,17 @@ trait HasPaymentOption
     public function paymentLabel(): ?string
     {
         return self::PAYMENT_TYPES[$this->payment_type] ?? null;
+    }
+
+    /** The cashier's total for the schedule: the case fee. */
+    public function paymentPlanTotal(): float
+    {
+        return (float) $this->fee;
+    }
+
+    public function paymentPlanBalance(): float
+    {
+        return (float) $this->paymentBalance();
     }
 
     /** What is still owed, or null when no fee was entered. */

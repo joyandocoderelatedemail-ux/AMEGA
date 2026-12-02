@@ -31,6 +31,15 @@
             'inclusions' => $rate->inclusions, 'notes' => $rate->condition_notes, 'processing_time' => $rate->processing_time,
         ])->values(),
         'variants' => $intake['variants'],
+        // Destinations priced by visa duration (config/visa_flows.php): their durations, and each one's own price.
+        'durations' => collect(config('visa_flows'))->map(fn ($flow) => $flow['durations'] ?? [])->filter()->all(),
+        'durationRates' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['durations']))->map(fn ($flow, $country) => collect($flow['durations'])
+            ->map(fn ($label, $days) => ($row = \App\Models\VisaPricingTier::forDuration($country, (int) $days)) ? ['service_fee' => (float) $row->service_fee, 'visa_fee' => (float) $row->visa_fee] : null)
+            ->filter()->all())->all(),
+        'duration' => (string) old('visa_duration_days', ''),
+        // Destinations whose flow records whether the client has an inviter (config/visa_flows.php), and the answer: '1', '0' or ''.
+        'inviterCountries' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['asks_inviter']))->keys()->values(),
+        'hasInviter' => (string) old('has_inviter', ''),
         'checklistPreview' => $intake['preview'],
         'assessments' => $playbooks->map(fn ($playbook) => array_values($playbook['tasks']['pending'] ?? []))->all(),
         'embassyFees' => $playbooks->map(fn ($playbook) => $playbook['fees'] ?? [])->all(),
@@ -55,7 +64,7 @@
     $startStep = match (true) {
         $firstError === null => 0,
         str_starts_with($firstError, 'client_') => 1,
-        in_array($firstError, ['destination_country', 'checklist_key', 'purpose'], true) => 1,
+        in_array($firstError, ['destination_country', 'checklist_key', 'purpose', 'visa_duration_days', 'has_inviter'], true) => 1,
         $firstError === 'processing_speed' => 3,
         str_starts_with($firstError, 'form_') => 4,
         default => 3,
@@ -210,6 +219,31 @@
                     </div>
                     <p x-show="typeOptions.length && ! checklistKey" x-cloak class="text-xs text-dark/50">Choose the visa type to see its documents.</p>
 
+                    {{-- UAE: ask whether there is an inviter (saved on the file, also asked on the Client step); the inviter's documents are the Visiting Relatives sponsor list. --}}
+                    @php($uae = config('visa_checklists')['United Arab Emirates']['uae_visit_relatives'] ?? null)
+                    @if ($uae)
+                        <div x-show="asksInviter" x-cloak class="space-y-3 pt-3 border-t border-gray-100">
+                            <fieldset>
+                                <legend class="{{ $label }}">Does the client have an inviter?</legend>
+                                <div class="flex gap-4 text-sm text-dark/80">
+                                    <label class="inline-flex items-center gap-2"><input type="radio" value="1" x-model="hasInviter" class="text-primary focus:ring-primary"> Yes</label>
+                                    <label class="inline-flex items-center gap-2"><input type="radio" value="0" x-model="hasInviter" class="text-primary focus:ring-primary"> No</label>
+                                </div>
+                            </fieldset>
+                            <div x-show="hasInviter === '1'" x-cloak class="space-y-2">
+                                <p class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Inviter documents</p>
+                                <ul class="space-y-1.5 text-sm text-dark/80">
+                                    @foreach (collect($uae['sections'])->firstWhere('key', 'sponsor')['rows'] ?? [] as $row)
+                                        <li class="flex items-start gap-2"><span class="w-4 h-4 shrink-0 flex items-center justify-center mt-0.5" aria-hidden="true"><span class="w-1.5 h-1.5 rounded-full bg-primary"></span></span><span>{{ $row['label'] }}</span></li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                            @if ($uae['note'])
+                                <p class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs text-amber-900"><strong>IMPORTANT NOTE:</strong> {{ $uae['note'] }}</p>
+                            @endif
+                        </div>
+                    @endif
+
                 </div>
             </div>
         </section>
@@ -296,6 +330,27 @@
                         @endforeach
                     </select>
                     <p x-show="problems.type" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.type"></p>
+                </div>
+                {{-- A destination priced by visa duration (the UAE): the duration sets the price. --}}
+                <div x-show="durationOptions.length" x-cloak>
+                    <label for="visa_duration_days" class="{{ $label }}">Visa duration *</label>
+                    <select id="visa_duration_days" name="visa_duration_days" x-model="duration" @change="countryChanged()" :disabled="! durationOptions.length" class="{{ $field }}" :class="problems.duration && 'border-rose-400'">
+                        <option value="">Select the duration</option>
+                        <template x-for="[days, text] in durationOptions" :key="days">
+                            <option :value="days" x-text="text" :selected="String(days) === duration"></option>
+                        </template>
+                    </select>
+                    <p x-show="problems.duration" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.duration"></p>
+                </div>
+                {{-- The same answer as Step 0's inviter question: this is the field that is saved. --}}
+                <div x-show="asksInviter" x-cloak>
+                    <label for="has_inviter" class="{{ $label }}">Does the client have an inviter? *</label>
+                    <select id="has_inviter" name="has_inviter" x-model="hasInviter" :disabled="! asksInviter" class="{{ $field }}" :class="problems.inviter && 'border-rose-400'">
+                        <option value="">Select</option>
+                        <option value="1">Yes</option>
+                        <option value="0">No</option>
+                    </select>
+                    <p x-show="problems.inviter" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.inviter"></p>
                 </div>
             </div>
 
@@ -417,7 +472,7 @@
             </div>
             <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Client</dt><dd class="font-bold text-dark" x-text="name || '—'"></dd><dd class="text-xs text-dark/50" x-text="[email, phone].filter(Boolean).join(' · ')"></dd></div>
-                <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Destination</dt><dd class="font-bold text-dark" x-text="destinationValue || '—'"></dd><dd class="text-xs text-dark/50" x-text="typeLabel"></dd></div>
+                <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Destination</dt><dd class="font-bold text-dark" x-text="destinationValue || '—'"></dd><dd class="text-xs text-dark/50" x-text="typeLabel + (durationOptions.length && duration ? ' · ' + duration + ' days' : '') + (asksInviter && hasInviter !== '' ? ' · ' + (hasInviter === '1' ? 'With inviter' : 'No inviter') : '')"></dd></div>
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Travellers</dt><dd class="font-bold text-dark" x-text="travellers + (speed === 'rush' ? ' · Rush' : ' · Regular')"></dd></div>
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Estimated total</dt><dd class="font-bold text-dark" x-text="'PHP ' + money(total)"></dd></div>
             </dl>
@@ -490,6 +545,7 @@
             requestId: 0,
             acknowledged: false,
             problems: {},
+            get asksInviter() { return (this.inviterCountries || []).includes(this.destinationValue); },
 
             init() {
                 if (this.serviceFee === null || this.visaFee === null) {
@@ -499,6 +555,7 @@
                 }
                 this.$watch('destinationValue', () => {
                     if (! this.typeOptions.some(option => option.key === this.checklistKey)) this.checklistKey = '';
+                    if (! this.durationOptions.some(([days]) => String(days) === this.duration)) this.duration = '';
                 });
             },
 
@@ -507,7 +564,14 @@
                 const option = this.typeOptions.find(o => o.key === this.checklistKey);
                 return option ? option.label : (this.purpose ? this.purpose.charAt(0).toUpperCase() + this.purpose.slice(1) : '');
             },
-            get rate() { return rates.find(rate => rate.country === this.choice) || null; },
+            get durationOptions() { return Object.entries((this.durations || {})[this.destinationValue] || {}); },
+            // A destination priced by duration takes the chosen duration's price; the others, the country's.
+            get rate() {
+                const byDuration = (this.durationRates || {})[this.choice];
+                if (byDuration) return byDuration[this.duration] || null;
+
+                return rates.find(rate => rate.country === this.choice) || null;
+            },
             get destinationValue() { return this.choice === '__other' ? this.otherDestination.trim() : this.choice; },
             // The destination's application form, Australia's business visa form for a business trip: mirrors
             // VisaWorksheets::resolve() so the Draft Form step shows the same form the file is saved with.
@@ -544,6 +608,8 @@
                 if (step === 1 && this.destinationValue && ! (this.typeOptions.length ? this.checklistKey : this.purpose)) {
                     problems.type = this.typeOptions.length ? 'Choose the visa type.' : 'Choose the purpose of the trip.';
                 }
+                if (step === 1 && this.durationOptions.length && ! this.duration) problems.duration = 'Choose the visa duration.';
+                if (step === 1 && this.asksInviter && this.hasInviter === '') problems.inviter = 'Answer whether the client has an inviter.';
                 // The draft form must be filled in (at least one answer) before the file can move on to be sent.
                 if (step === 4 && this.draftWorksheetKey && this.$refs.draftForm) {
                     const filled = Array.from(this.$refs.draftForm.querySelectorAll('[name^="form_"]'))

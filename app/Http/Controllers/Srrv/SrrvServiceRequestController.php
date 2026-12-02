@@ -110,32 +110,6 @@ class SrrvServiceRequestController extends Controller
         return back()->with('success', "{$file->reference} is now at {$file->status_label}.");
     }
 
-    /** Record what was paid towards the fees (US dollars to the PRA, pesos to the BI). */
-    public function payment(Request $request, SrrvServiceRequest $serviceRequest): RedirectResponse
-    {
-        $file = $serviceRequest;
-        abort_unless($file->hasFees(), 404);
-
-        $validated = $request->validate([
-            'paid_usd' => ['nullable', 'numeric', 'min:0', 'max:'.max(0, (float) $file->fee_usd - (float) $file->paid_usd)],
-            'paid_php' => ['nullable', 'numeric', 'min:0', 'max:'.max(0, (float) $file->fee_php - (float) $file->paid_php)],
-        ], [
-            'paid_usd.max' => 'That is more than the US dollar balance.',
-            'paid_php.max' => 'That is more than the peso balance.',
-        ]);
-
-        $usd = (float) ($validated['paid_usd'] ?? 0);
-        $php = (float) ($validated['paid_php'] ?? 0);
-        if ($usd <= 0 && $php <= 0) {
-            return back()->with('error', 'Enter an amount received.');
-        }
-
-        $file->forceFill(['paid_usd' => (float) $file->paid_usd + $usd, 'paid_php' => (float) $file->paid_php + $php])->save();
-        ActivityLogger::log('SRRV', 'PAYMENT', "Received US$ {$usd} and ₱{$php} on {$file->reference}");
-
-        return back()->with('success', 'Payment recorded.'.($file->isFullyPaid() ? ' The fees are fully paid.' : ''));
-    }
-
     public function cancel(SrrvServiceRequest $serviceRequest): RedirectResponse
     {
         $file = $serviceRequest;
@@ -231,6 +205,14 @@ class SrrvServiceRequestController extends Controller
     /** The PRA checklist, ticked from the file, to print and bring to the PRA. */
     public function print(SrrvServiceRequest $serviceRequest): View
     {
+        // A termination prints on the PRA's own checklist layout (PRA-SD-FORM-0008); the others on the plain one.
+        if ($serviceRequest->type === 'termination') {
+            return view('srrv.forms.termination-checklist', [
+                'file' => $serviceRequest,
+                'links' => [['Back to the request', route('srrv.requests.show', $serviceRequest)]],
+            ]);
+        }
+
         return view('srrv.requests.print', ['file' => $serviceRequest]);
     }
 
@@ -252,9 +234,27 @@ class SrrvServiceRequestController extends Controller
                 'details.withdraw_deposit' => ['nullable', 'boolean'],
                 'details.tax_free_importation' => ['nullable', 'boolean'],
                 'details.estate' => ['nullable', Rule::in(['testate', 'intestate'])],
-                'details.bank_details' => ['nullable', 'required_if:details.withdraw_deposit,1', 'string', 'max:2000'],
+                // The account the deposit goes to, field by field as the Cancellation Request Form asks; bank_details keeps
+                // the intermediary bank and anything else (and the whole account on files saved before the fields).
+                'details.bank_details' => ['nullable', 'string', 'max:2000'],
+                'details.bank_account_name' => ['nullable', 'required_if:details.withdraw_deposit,1', 'string', 'max:255'],
+                'details.bank_account_number' => ['nullable', 'required_if:details.withdraw_deposit,1', 'string', 'max:100'],
+                'details.bank_name' => ['nullable', 'required_if:details.withdraw_deposit,1', 'string', 'max:255'],
+                'details.bank_currency' => ['nullable', Rule::in(['usd', 'php'])],
+                'details.bank_branch' => ['nullable', 'string', 'max:255'],
+                'details.bank_address' => ['nullable', 'string', 'max:500'],
+                'details.bank_swift' => ['nullable', 'string', 'max:50'],
+                'details.bank_iban' => ['nullable', 'string', 'max:100'],
+                'details.bank_routing' => ['nullable', 'string', 'max:100'],
+                'details.bank_justification' => ['nullable', 'string', 'max:500'],
+                'details.location' => ['nullable', Rule::in(array_keys(SrrvServiceRequest::LOCATIONS))],
+                'details.subrogation_ground' => ['nullable', Rule::in(array_keys(SrrvServiceRequest::SUBROGATION_GROUNDS))],
                 'details.departure_on' => ['nullable', 'date'],
                 'details.via_representative' => ['nullable', 'boolean'],
+                'details.derogatory_hit' => ['nullable', 'boolean'],
+                // Blank: the PRA's rate. Typed: what the PRA actually billed.
+                'details.pra_fee_usd' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+                'details.bi_fee_php' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
             ],
             'restamping' => [
                 'details.members' => ['required', 'integer', 'min:1', 'max:20'],
@@ -270,10 +270,23 @@ class SrrvServiceRequestController extends Controller
                 'details.nationality_changed' => ['nullable', 'boolean'],
                 'details.derogatory_hit' => ['nullable', 'boolean'],
                 'details.via_representative' => ['nullable', 'boolean'],
+                'details.pra_fee_usd' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+                'details.bi_fee_php' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
             ],
             default => [
+                // Sublease or long-term lease; a form without it (saved before the choice) is a sublease.
+                'details.investment_type' => ['nullable', Rule::in(array_keys(SrrvServiceRequest::INVESTMENT_TYPES))],
                 'details.property_address' => ['required', 'string', 'max:255'],
-                'details.sublessor_name' => ['required', 'string', 'max:255'],
+                'details.property_name' => ['nullable', 'string', 'max:255'],
+                'details.title_no' => ['nullable', 'string', 'max:255'],
+                'details.sublessor_name' => ['nullable', 'required_unless:details.investment_type,long_term_lease', 'string', 'max:255'],
+                'details.lessor_name' => ['nullable', 'required_if:details.investment_type,long_term_lease', 'string', 'max:255'],
+                'details.old_scheme' => ['nullable', 'boolean'],
+                // Typed in at the desk: the PRA's visitorial fee (old schemes) in US dollars, AMEGA's fee and other costs in pesos.
+                'details.visitorial_fee_usd' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+                'details.service_fee_php' => ['nullable', 'numeric', 'min:0', 'max:100000000'],
+                'details.other_fees_php' => ['nullable', 'numeric', 'min:0', 'max:100000000'],
+                'details.other_fees_note' => ['nullable', 'string', 'max:255'],
                 'details.sublease_amount' => ['required', 'numeric', 'min:0'],
                 'details.sublease_years' => ['required', 'integer', 'min:1', 'max:99'],
                 'details.srrv_issued_on' => ['required', 'date', 'before_or_equal:today'],
@@ -301,8 +314,12 @@ class SrrvServiceRequestController extends Controller
             'documents.*.mimes' => 'Upload a PDF, JPG, PNG or WEBP file.',
             'documents.*.max' => 'Each file can be up to 10 MB.',
             'other_documents.*.mimes' => 'Upload a PDF, JPG, PNG or WEBP file.',
-            'details.bank_details.required_if' => "Enter the principal's complete bank details for the withdrawal of the visa deposit.",
+            'details.bank_account_name.required_if' => 'Enter the account name of the bank account the visa deposit goes to.',
+            'details.bank_account_number.required_if' => 'Enter the account number of the bank account the visa deposit goes to.',
+            'details.bank_name.required_if' => 'Enter the bank the visa deposit goes to.',
             'details.srrv_issued_on.required' => 'Enter the date the SRRV was issued.',
+            'details.sublessor_name.required_unless' => 'Enter the sublessor.',
+            'details.lessor_name.required_if' => 'Enter the lessor (the owner leasing the property).',
             'details.new_passport_number.required' => 'Enter the new passport number.',
             'details.new_passport_expiry.after' => 'The new passport must not have expired.',
         ]);
@@ -314,8 +331,11 @@ class SrrvServiceRequestController extends Controller
         $details = collect($validated['details'] ?? [])
             ->map(fn ($value) => is_string($value) ? trim($value) : $value)
             ->all();
-        foreach (['with_downgrading', 'withdraw_deposit', 'tax_free_importation', 'via_representative', 'name_changed', 'nationality_changed', 'derogatory_hit'] as $flag) {
+        foreach (['with_downgrading', 'withdraw_deposit', 'tax_free_importation', 'via_representative', 'name_changed', 'nationality_changed', 'derogatory_hit', 'old_scheme'] as $flag) {
             $details[$flag] = ! empty($details[$flag]);
+        }
+        if ($type === 'conversion') {
+            $details['investment_type'] = $details['investment_type'] ?? 'sublease';
         }
 
         $attributes = [

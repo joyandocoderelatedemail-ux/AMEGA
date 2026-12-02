@@ -20,7 +20,7 @@ class VisaPricingSeeder extends Seeder
 {
     public function run(): void
     {
-        // [country, service fee, visa fee / expenses, inclusions, processing time, notes]
+        // [country, service fee, visa fee / expenses, inclusions, processing time, notes, duration (a country priced by it)]
         $countries = [
             ['Canada', 6500, 8500, 'Biometric', null, null],
             ['USA', 9600, 11400, 'Biometric, briefing and interview', null, null],
@@ -29,17 +29,21 @@ class VisaPricingSeeder extends Seeder
             ['New Zealand', 6400, 3600, null, '1-3 weeks', 'No embassy appearance needed.'],
             ['Schengen (Europe)', 7000, 0, null, null, 'Embassy / VFS visa fee is paid by the client directly. Add PHP 1,000 per person when the client takes travel insurance through us.'],
             ['China', 5000, 4900, null, null, null],
-            ['Dubai', 3500, 6500, null, null, null],
+            // The UAE is priced by visa duration (config/visa_flows.php); the 60-day price is to be confirmed by the admin.
+            ['United Arab Emirates', 3500, 6500, null, null, null, '30 days'],
+            ['United Arab Emirates', 3500, 6500, null, null, null, '60 days'],
             ['United Kingdom', 7100, 11400, 'Biometric', null, null],
             ['Australia', 7000, 11000, null, '1-3 weeks', 'No embassy appearance needed.'],
         ];
 
         $tiers = [];
 
-        foreach ($countries as $index => [$country, $serviceFee, $visaFee, $inclusions, $processingTime, $notes]) {
+        foreach ($countries as $index => $row) {
+            [$country, $serviceFee, $visaFee, $inclusions, $processingTime, $notes] = $row;
+            $duration = $row[6] ?? null;
             $tiers[] = [
                 'service_type' => 'visit_visa',
-                'label' => "Visit Visa — {$country}",
+                'label' => "Visit Visa — {$country}".($duration ? " ({$duration})" : ''),
                 'country' => $country,
                 'amount' => $serviceFee + $visaFee,
                 'service_fee' => $serviceFee,

@@ -1,11 +1,12 @@
 @php
     /**
-     * Statement of Account for an SRRV application or ID renewal, in the ticket statement's look (cashier/soa).
+     * Statement of Account for an SRRV application, ID renewal or service request, in the ticket statement's look (cashier/soa).
      * Expects $file, $lines (label, currency, amount, paid: one per due, each in its own currency) and $backUrl.
      */
     $money = fn (string $currency, float $amount): string => ($currency === 'PHP' ? '₱' : $currency.' ').number_format($amount, 2);
     $isRenewal = $file instanceof \App\Models\SrrvRenewal;
-    $service = ucfirst((string) $file->visa_class).($isRenewal ? ' ID Renewal' : ' SRRV Application');
+    $isRequest = $file instanceof \App\Models\SrrvServiceRequest;
+    $service = $isRequest ? $file->typeLabel() : ucfirst((string) $file->visa_class).($isRenewal ? ' ID Renewal' : ' SRRV Application');
     // One total, paid and balance per currency: a renewal owes USD to the PRA and pesos to AMEGA.
     $byCurrency = collect($lines)->groupBy(1)->map(fn ($rows) => [
         'total' => $rows->sum(2), 'paid' => $rows->sum(3), 'balance' => $rows->sum(fn ($row) => max(0, $row[2] - $row[3])),
@@ -115,6 +116,9 @@
             <tr><td colspan="5">No payments recorded yet.</td></tr>
         @endforelse
     </table>
+    @if ($isRequest)
+        <p class="note">The US dollar fee and the peso fee are each settled in their own currency.</p>
+    @endif
     @if ($isRenewal)
         <p class="note">The PRA fee is payable in US dollars and AMEGA's service fee in pesos; each is settled in its own currency.</p>
     @endif

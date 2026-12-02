@@ -223,6 +223,30 @@ class LocalTourBookingController extends Controller
         return redirect()->route('local-tours.dashboard')->with('success', "{$reference} deleted.");
     }
 
+    /** The quotation, to print or hand to the client: from the travel date and the amount quoted. */
+    public function quotation(LocalTourBooking $booking): View|RedirectResponse
+    {
+        if ($blocker = $booking->quotationBlocker()) {
+            return redirect()->route('local-tours.bookings.show', $booking)->with('error', $blocker);
+        }
+
+        ActivityLogger::log('Local Tours', 'PRINT', "Printed the quotation for {$booking->reference}");
+
+        return view('local-tours.quotation', ['booking' => $booking->load('creator:id,name')]);
+    }
+
+    /** The Local Tour Booking Agreement, to print for the client to sign (then upload as a Signed booking agreement). */
+    public function agreement(LocalTourBooking $booking): View|RedirectResponse
+    {
+        if ($blocker = $booking->quotationBlocker()) {
+            return redirect()->route('local-tours.bookings.show', $booking)->with('error', $blocker);
+        }
+
+        ActivityLogger::log('Local Tours', 'PRINT', "Printed the booking agreement for {$booking->reference}");
+
+        return view('local-tours.agreement', ['booking' => $booking->load('creator:id,name')]);
+    }
+
     /** The AMEGA booking voucher/order, to print for the client. */
     public function voucher(LocalTourBooking $booking): View|RedirectResponse
     {
@@ -326,6 +350,11 @@ class LocalTourBookingController extends Controller
         });
 
         $ticked = array_values(array_intersect(array_keys($tasks), $validated['tasks'] ?? []));
+
+        // The agreement counts as secured only with the client's signed copy on file.
+        if (in_array('agreement_secured', $ticked, true) && ! $booking->hasTicked('agreement_secured') && ! $booking->hasSignedAgreement()) {
+            return "Upload the client's signed booking agreement first: print the Agreement, have it signed, then use the Upload button beside the task.";
+        }
 
         // The voucher goes to the client only once the booking is approved and paid in full.
         if (in_array('voucher_released', $ticked, true) && ! $booking->hasTicked('voucher_released') && ($blocker = $booking->voucherBlocker())) {

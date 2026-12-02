@@ -53,9 +53,23 @@ class SrrvFormController extends Controller
     /** A re-stamping is filed on the Retiree Request Form, with Restamping ticked. */
     public function serviceRequest(SrrvServiceRequest $serviceRequest): View|RedirectResponse
     {
-        abort_unless($serviceRequest->type === 'restamping', 404);
+        abort_unless(in_array($serviceRequest->type, ['restamping', 'conversion', 'termination'], true), 404);
         if ($held = $serviceRequest->approvalBlocker('printed')) {
             return redirect()->route('srrv.requests.show', $serviceRequest)->with('error', $held);
+        }
+
+        // A termination is filed on the PRA SRRV Cancellation Request Form (PRA-SD-FORM-0001).
+        if ($serviceRequest->type === 'termination') {
+            ActivityLogger::log('SRRV', 'PRINT', "Printed the PRA SRRV cancellation request form for {$serviceRequest->reference}");
+
+            return view('srrv.forms.cancellation', $this->data($serviceRequest, $serviceRequest->application, null, [['Back to the request', route('srrv.requests.show', $serviceRequest)]]));
+        }
+
+        // A conversion is filed on the PRA Investment Request Form (PRA-SD-FORM-0013).
+        if ($serviceRequest->type === 'conversion') {
+            ActivityLogger::log('SRRV', 'PRINT', "Printed the PRA investment request form for {$serviceRequest->reference}");
+
+            return view('srrv.forms.investment', $this->data($serviceRequest, $serviceRequest->application, null, [['Back to the request', route('srrv.requests.show', $serviceRequest)]]));
         }
 
         ActivityLogger::log('SRRV', 'PRINT', "Printed the PRA retiree request form for {$serviceRequest->reference}");

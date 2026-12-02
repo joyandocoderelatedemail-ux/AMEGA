@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\OwnFilesScope;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -29,7 +31,19 @@ use Illuminate\Support\Carbon;
 #[ScopedBy([OwnFilesScope::class])]
 class SrrvServiceRequest extends Model
 {
+    use HasPaymentPlan;
     use NeedsAdminApproval;
+
+    /** The cashier's total for the schedule: the US dollar and peso fees together, as the cashier page shows them. */
+    public function paymentPlanTotal(): float
+    {
+        return (float) $this->fee_usd + (float) $this->fee_php;
+    }
+
+    public function paymentPlanBalance(): float
+    {
+        return $this->usdBalance() + $this->phpBalance();
+    }
 
     /** The desk whose "view_all" permission lifts OwnFilesScope. */
     public static function ownFilesDesk(): string
@@ -45,12 +59,15 @@ class SrrvServiceRequest extends Model
 
     /** The pipeline of each request, in order; cancelling takes a file off it. */
     public const STAGES = [
+        // As the PRA Citizen's Charter runs it: the PRA endorses the cancellation to the BI (derogatory check, then the
+        // BI's Cancellation Order), the BI stamps the SRRV "CANCELLED", and the passport and the order are released.
         'termination' => [
             'documents' => 'Requirements',
             'fees_paid' => 'Fees Paid',
             'submitted' => 'Submitted to PRA',
-            'processing' => 'Processing at PRA & BI',
-            'completed' => 'Completed',
+            'processing' => 'Endorsed to the BI',
+            'implemented' => 'Cancellation Order Implemented',
+            'completed' => 'Passport & Order Released',
         ],
         'conversion' => [
             'documents' => 'Requirements',
@@ -84,13 +101,48 @@ class SrrvServiceRequest extends Model
         'subrogation' => 'Subrogation by the spouse (permanent disability, separation or incapacity of the principal)',
     ];
 
+    /** Subrogation by the spouse other than on the principal's death (PRA-SD-FORM-0001 footnote 2). */
+    public const SUBROGATION_GROUNDS = [
+        'disability' => 'Permanent disability of the principal',
+        'incapacity' => 'Incapacity of the principal (civil interdiction, guardianship or insanity)',
+        'separation' => 'Separation of the spouses (the visa deposit transferred to the subrogee as sole account)',
+    ];
+
+    /** Where the retirees are when the SRRV is cancelled (PRA-SD-FORM-0001 "Retiree is in"). */
+    public const LOCATIONS = ['philippines' => 'Philippines', 'abroad' => 'Abroad'];
+
+    /** The bank account the visa deposit is transferred to, field => label, as the Cancellation Request Form asks. */
+    public const BANK_FIELDS = [
+        'bank_account_name' => 'Account name',
+        'bank_account_number' => 'Account number',
+        'bank_name' => 'Bank name',
+        'bank_branch' => 'Bank branch',
+        'bank_address' => 'Bank address',
+        'bank_swift' => 'Bank SWIFT code (if the bank is abroad)',
+        'bank_iban' => 'IBAN code (if applicable)',
+        'bank_routing' => 'Routing no. (if applicable)',
+        'bank_justification' => 'Justification (if a local or joint account)',
+    ];
+
     /** Termination fees, per member (PRA-SD-FORM-0008 page 2). */
     public const TERMINATION_FEES = [
         'cancellation' => ['usd' => 10.00, 'php' => 1000.00],
         'downgrading' => ['usd' => 20.00, 'php' => 5520.00],
     ];
 
-    /** Conversion rules (PRA-SD-FORM-0010 reminders). */
+    /**
+     * How the visa deposit is converted, as the Investment Request Form (PRA-SD-FORM-0013) lists it: each
+     * has its own PRA checklist. A file saved before the choice existed is a sublease.
+     */
+    public const INVESTMENT_TYPES = [
+        'sublease' => 'Sublease of residential property',
+        'long_term_lease' => 'Long-term lease of a house and lot, townhouse or condominium unit',
+    ];
+
+    /** The PRA checklist of each conversion route. */
+    public const INVESTMENT_CHECKLISTS = ['sublease' => 'PRA-SD-FORM-0010', 'long_term_lease' => 'PRA-SD-FORM-0002'];
+
+    /** Conversion rules (PRA-SD-FORM-0010 and 0002 reminders): the same floor, term and wait for both routes. */
     public const CONVERSION_MIN_AMOUNT = 50000;
 
     public const CONVERSION_MIN_YEARS = 25;
@@ -219,16 +271,24 @@ class SrrvServiceRequest extends Model
         }
 
         if ($type === 'conversion') {
-            $section = 'Conversion through Sublease of Residential Property';
+            $lease = ($d('investment_type') ?? 'sublease') === 'long_term_lease';
+            $common = 'Conversion of the visa deposit';
+            $sublease = 'Sublease (PRA-SD-FORM-0010)';
+            $longTerm = 'Long-term lease (PRA-SD-FORM-0002)';
 
             return [
-                'investment_request_form' => ['Investment Request Form', $section, true],
-                'retiree_deed' => ["Duly notarized Retiree's Deed of Undertaking", $section, true],
-                'sublessor_deed' => ["Duly notarized Sublessor's Deed of Undertaking", $section, true],
-                'sublease_agreement' => ['Duly notarized Sublease Agreement between the sublessor and the retiree, with the PRA annotation', $section, true],
-                'lessor_certification' => ['Certification from CDC, SBMA or the government entity authorizing the sublease that the agreement with PRA restriction is registered', $section, true],
-                'registration_tax_exemption' => ['Copy of the Certificate of Registration and Tax Exemption', $section, true],
-                'lease_agreement' => ['Duly notarized Lease Agreement between the lessor and the sublessor', $section, true],
+                'investment_request_form' => ['Investment Request Form (PRA-SD-FORM-0013)', $common, true],
+                'retiree_deed' => ["Duly notarized Retiree's (Lessee's) Deed of Undertaking", $common, true],
+                'sublessor_deed' => ["Duly notarized Sublessor's Deed of Undertaking", $sublease, ! $lease],
+                'sublease_agreement' => ['Duly notarized Sublease Agreement between the sublessor and the retiree, with the PRA annotation', $sublease, ! $lease],
+                'lessor_certification' => ['Certification from CDC, SBMA or the government entity authorizing the sublease that the agreement with PRA restriction is registered', $sublease, ! $lease],
+                'registration_tax_exemption' => ['Copy of the Certificate of Registration and Tax Exemption', $sublease, ! $lease],
+                'lease_agreement' => ['Duly notarized Lease Agreement between the lessor and the sublessor', $sublease, ! $lease],
+                'lessor_deed' => ["Duly notarized Lessor's Deed of Undertaking", $longTerm, $lease],
+                'title_copy' => ['Certified true copy of the TCT (house and lot) or CCT (townhouse or condominium unit), with the PRA annotation', $longTerm, $lease],
+                'tax_declaration' => ['Latest Tax Declaration of the property, both lot and building', $longTerm, $lease],
+                'contract_of_lease' => ['Contract of Lease between the lessor and the retiree, at least 25 years, to be registered and annotated on the title', $longTerm, $lease],
+                'visitorial_fee_receipt' => ['Official receipt of the visitorial fee (enrolled under an old SRRV scheme)', $longTerm, $lease && (bool) $d('old_scheme')],
                 'spa' => ['Notarized Special Power of Attorney', 'Authorized representative', $rep],
                 'representative_id' => ["Representative's valid ID (complete name, signature and photo)", 'Authorized representative', $rep],
             ];
@@ -243,7 +303,8 @@ class SrrvServiceRequest extends Model
         $deposit = 'Withdrawal of the visa deposit';
 
         return [
-            'service_request_form' => ['Accomplished Service Request Form', $cancel, true],
+            'service_request_form' => ['SRRV Cancellation Service Request Form, signed by or on behalf of the principal'.($reason === 'subrogation' || $death ? ' (a subrogating spouse states the intent to subrogate)' : ''), $cancel, true],
+            'official_receipt' => ['Official Receipt of the PRA fees (2 photocopies)', $cancel, true],
             'passport_with_srrv' => ['Passport with SRRV (or a notarized Affidavit of Loss / Explanation if it cannot be surrendered)', $cancel, true],
             'pra_id_cards' => ['Valid PRA ID cards, to be surrendered', $cancel, true],
             'valid_passport' => ['Valid (unexpired) passport, for the downgrading of the visa', $cancel, $downgrading],
@@ -259,6 +320,7 @@ class SrrvServiceRequest extends Model
             'self_adjudication' => ['Affidavit of Self-Adjudication or Extra Judicial Settlement of the Estate', $deposit, $withdraw && $death && $estate === 'intestate'],
             'affidavit_of_publication' => ['Affidavit of Publication (of the Self-Adjudication or Extra Judicial Settlement)', $deposit, $withdraw && $death && $estate === 'intestate'],
             'quitclaim' => ['Notarized Affidavit of Quitclaim and Release', $deposit, $withdraw],
+            'bi_clearance' => ["Proof the retiree's name was cleared with the BI (not cleared on the derogatory check)", 'Bureau of Immigration', (bool) $d('derogatory_hit')],
             'spa' => ['Notarized Special Power of Attorney (for a BDO deposit, in the format BDO prescribes)', 'Authorized representative, agent or marketer', $rep],
             'representative_id' => ['Valid proof of identification of the representative', 'Authorized representative, agent or marketer', $rep],
         ];
@@ -295,27 +357,45 @@ class SrrvServiceRequest extends Model
     }
 
     /**
-     * The fees of a request with these details, US dollars to the PRA and pesos to the BI (a
-     * conversion has none).
+     * The fees of a request with these details: termination and re-stamping from the PRA's rates (US dollars to
+     * the PRA, pesos to the BI); a conversion's are typed in, as the PRA charges none of its own but the visitorial
+     * fee (old SRRV schemes): that fee in US dollars, AMEGA's service fee and any other costs in pesos.
      *
      * @return array{usd: float, php: float}|null
      */
     public static function feesFor(string $type, array $details): ?array
     {
+        // Termination and re-stamping: the PRA's rates per member, unless the desk typed the amounts the PRA actually billed.
+        $typed = fn (array $rate) => [
+            'usd' => is_numeric($details['pra_fee_usd'] ?? null) ? (float) $details['pra_fee_usd'] : $rate['usd'],
+            'php' => is_numeric($details['bi_fee_php'] ?? null) ? (float) $details['bi_fee_php'] : $rate['php'],
+        ];
+
         return match ($type) {
-            'termination' => self::terminationFees($details),
-            'restamping' => [
+            'termination' => $typed(self::terminationFees($details)),
+            'restamping' => $typed([
                 'usd' => self::RESTAMPING_FEE['usd'] * max(1, (int) ($details['members'] ?? 1)),
                 'php' => self::RESTAMPING_FEE['php'] * max(1, (int) ($details['members'] ?? 1)),
+            ]),
+            'conversion' => [
+                'usd' => (float) ($details['visitorial_fee_usd'] ?? 0),
+                'php' => (float) ($details['service_fee_php'] ?? 0) + (float) ($details['other_fees_php'] ?? 0),
             ],
             default => null,
         };
     }
 
-    /** Whether this kind of request has fees to record. */
+    /** Whether this request has fees to record: termination and re-stamping always, a conversion once fees are entered. */
     public function hasFees(): bool
     {
-        return in_array($this->type, ['termination', 'restamping'], true);
+        return in_array($this->type, ['termination', 'restamping'], true)
+            || ($this->type === 'conversion' && (float) $this->fee_usd + (float) $this->fee_php > 0);
+    }
+
+    /** The conversion route: sublease, or a long-term lease. */
+    public function investmentType(): string
+    {
+        return array_key_exists((string) $this->detail('investment_type'), self::INVESTMENT_TYPES) ? $this->detail('investment_type') : 'sublease';
     }
 
     public function isFullyPaid(): bool
@@ -323,19 +403,67 @@ class SrrvServiceRequest extends Model
         return (float) $this->paid_usd >= (float) $this->fee_usd && (float) $this->paid_php >= (float) $this->fee_php;
     }
 
+    /** The payments the cashier took, oldest first. */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(SrrvPayment::class, 'srrv_service_request_id')->oldest('received_at')->oldest('id');
+    }
+
+    /** What is still owed in US dollars (the PRA fee, or a conversion's visitorial fee). */
+    public function usdBalance(): float
+    {
+        return round(max(0, (float) $this->fee_usd - (float) $this->paid_usd), 2);
+    }
+
+    /** What is still owed in pesos (the BI fee, or a conversion's AMEGA fee and other costs). */
+    public function phpBalance(): float
+    {
+        return round(max(0, (float) $this->fee_php - (float) $this->paid_php), 2);
+    }
+
+    /** What the US dollar fee is, as the cashier and the statement name it. */
+    public function usdLabel(): string
+    {
+        return $this->type === 'conversion' ? 'Visitorial fee (PRA)' : 'PRA service fee';
+    }
+
+    /** What the peso fee is, as the cashier and the statement name it. */
+    public function phpLabel(): string
+    {
+        return $this->type === 'conversion' ? 'AMEGA service fee and other costs' : 'Bureau of Immigration fee';
+    }
+
+    /** Approved, with fees still to collect: the cashier's list. */
+    public function scopeAwaitingPayment(Builder $query): void
+    {
+        $query->where('approval_status', 'approved')->where('status', '!=', 'cancelled')
+            ->where(fn ($q) => $q->whereColumn('paid_usd', '<', 'fee_usd')->orWhereColumn('paid_php', '<', 'fee_php'));
+    }
+
+    /** Fees entered and paid in full: the cashier's Paid list. */
+    public function scopePaidInFull(Builder $query): void
+    {
+        $query->whereRaw('(fee_usd + fee_php) > 0')->whereColumn('paid_usd', '>=', 'fee_usd')->whereColumn('paid_php', '>=', 'fee_php');
+    }
+
     /** What the conversion still breaks of the PRA's rules, or an empty list. */
     public static function conversionProblems(array $details, ?string $visaClass): array
     {
         $problems = [];
 
-        if ($visaClass !== null && $visaClass !== 'classic') {
+        // A long-term lease takes any visa deposit (the PRA excludes only the old SMILE and Human Touch schemes).
+        $lease = ($details['investment_type'] ?? 'sublease') === 'long_term_lease';
+        $what = $lease ? 'contract of lease' : 'sublease';
+
+        if (! $lease && $visaClass !== null && $visaClass !== 'classic') {
             $problems[] = 'Only an SRRV Classic visa deposit can be converted into a sublease.';
         }
+        // sublease_amount and sublease_years hold the amount and term of either route (the keys predate the long-term lease).
         if ((float) ($details['sublease_amount'] ?? 0) < self::CONVERSION_MIN_AMOUNT) {
-            $problems[] = 'The sublease must be at least US$'.number_format(self::CONVERSION_MIN_AMOUNT).' (in Philippine peso equivalent).';
+            $problems[] = 'The '.$what.' must be at least US$'.number_format(self::CONVERSION_MIN_AMOUNT).' (in Philippine peso equivalent).';
         }
         if ((int) ($details['sublease_years'] ?? 0) < self::CONVERSION_MIN_YEARS) {
-            $problems[] = 'The sublease must be for at least '.self::CONVERSION_MIN_YEARS.' years.';
+            $problems[] = 'The '.$what.' must be for at least '.self::CONVERSION_MIN_YEARS.' years.';
         }
         $issued = $details['srrv_issued_on'] ?? null;
         if (! $issued) {
@@ -363,6 +491,12 @@ class SrrvServiceRequest extends Model
             }
         }
 
+        // A termination not cleared on the BI derogatory check waits for proof the name was cleared with the BI.
+        if ($this->type === 'termination' && $this->status === 'processing' && $this->detail('derogatory_hit')
+            && ! in_array('bi_clearance', $this->checklist ?? [], true)) {
+            return "The retiree's name was not cleared on the BI derogatory check: file the proof it was cleared with the BI first.";
+        }
+
         // A hit on the BI derogatory check needs the Certificate of Not the Same Person before the sticker.
         if ($this->type === 'restamping' && $this->status === 'endorsed' && $this->detail('derogatory_hit')
             && ! in_array('not_same_person', $this->checklist ?? [], true)) {
@@ -370,7 +504,7 @@ class SrrvServiceRequest extends Model
         }
 
         return match (true) {
-            $this->hasFees() && $this->status === 'documents' && ! $this->isFullyPaid() => 'The fees must be fully paid: US$'.number_format(max(0, (float) $this->fee_usd - (float) $this->paid_usd), 2).' and ₱'.number_format(max(0, (float) $this->fee_php - (float) $this->paid_php), 2).' still due.',
+            $this->hasFees() && $this->status === 'documents' && ! $this->isFullyPaid() => 'The fees must be fully paid at the cashier: US$'.number_format(max(0, (float) $this->fee_usd - (float) $this->paid_usd), 2).' and ₱'.number_format(max(0, (float) $this->fee_php - (float) $this->paid_php), 2).' still due.',
             $this->type === 'conversion' && $this->status === 'ocular_inspection' && ! $this->detail('ocular_inspection_on') => 'Record the date of the ocular inspection first.',
             default => null,
         };

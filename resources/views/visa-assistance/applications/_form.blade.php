@@ -26,6 +26,12 @@
         'variants' => $intake['variants'],
         'checklistPreview' => $intake['preview'],
         'checklistKey' => old('checklist_key', $app->checklist_key ?? ''),
+        // Destinations priced by visa duration (config/visa_flows.php), and the file's duration.
+        'durations' => collect(config('visa_flows'))->map(fn ($flow) => $flow['durations'] ?? [])->filter()->all(),
+        'duration' => (string) old('visa_duration_days', $app->visa_duration_days ?? ''),
+        // Destinations whose flow records whether the client has an inviter, and the file's answer: '1', '0' or ''.
+        'inviterCountries' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['asks_inviter']))->keys()->values(),
+        'hasInviter' => (string) old('has_inviter', $app?->has_inviter === null ? '' : (int) $app->has_inviter),
         'assessments' => $assessments,
         'embassyFees' => $embassyFees,
         'countryRates' => $countryRates,
@@ -207,6 +213,27 @@
                         </option>
                     @endforeach
                 </select>
+            </div>
+            <div x-show="durationOptions.length" x-cloak style="display: none">
+                <label for="visa_duration_days" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Visa Duration *</label>
+                <select id="visa_duration_days" name="visa_duration_days" x-model="duration" :disabled="! durationOptions.length"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                    <option value="">Select the duration</option>
+                    <template x-for="[days, text] in durationOptions" :key="days">
+                        <option :value="days" x-text="text" :selected="String(days) === duration"></option>
+                    </template>
+                </select>
+                @error('visa_duration_days') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+            </div>
+            <div x-show="asksInviter" x-cloak style="display: none">
+                <label for="has_inviter" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Does the client have an inviter? *</label>
+                <select id="has_inviter" name="has_inviter" x-model="hasInviter" :disabled="! asksInviter"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                    <option value="">Select</option>
+                    <option value="1">Yes</option>
+                    <option value="0">No</option>
+                </select>
+                @error('has_inviter') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
             </div>
             <div>
                 <label for="processing_speed" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Processing</label>
@@ -430,6 +457,8 @@
                 });
             },
 
+            get durationOptions() { return Object.entries((this.durations || {})[this.destinationValue] || {}); },
+            get asksInviter() { return (this.inviterCountries || []).includes(this.destinationValue); },
             get typeOptions() {
                 return (this.variants || {})[this.destinationValue] || [];
             },

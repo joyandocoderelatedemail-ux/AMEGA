@@ -111,17 +111,13 @@ test('staff can create client record manually', function () {
 
 test('admin dashboard compares each key figure with the previous period of the same length', function () {
     $admin = User::factory()->create(['role' => 'admin']);
-    $package = TravelPackage::create([
-        'title' => 'Boracay 4D3N', 'duration' => '4 Days', 'price' => '₱20,000', 'rating' => 5,
-        'image' => 'sample.jpg', 'description' => 'Test', 'category' => 'local',
-    ]);
 
-    $book = function (string $reference, Carbon $at) use ($package): void {
-        $booking = Booking::create([
-            'booking_reference' => $reference, 'travel_package_id' => $package->id,
-            'customer_name' => 'Maria Reyes', 'customer_email' => 'maria@example.com', 'customer_phone' => '09171234567',
-            'travel_date' => now()->addMonth()->toDateString(), 'number_of_passengers' => 2,
-            'amount_due' => 10000, 'status' => 'confirmed', 'payment_status' => 'deposit_paid',
+    $book = function (string $reference, Carbon $at) use ($admin): void {
+        $booking = TicketBooking::create([
+            'booking_reference' => $reference, 'created_by' => $admin->id, 'travel_type' => 'domestic', 'trip_type' => 'one_way',
+            'origin' => 'Manila (MNL)', 'destination' => 'Boracay', 'departure_date' => now()->addMonth()->toDateString(),
+            'total_passengers' => 2, 'adults_count' => 2, 'contact_name' => 'Maria Reyes',
+            'total_amount' => 10000, 'amount_paid' => 2000, 'status' => 'confirmed', 'payment_status' => 'partially_paid',
         ]);
         $booking->forceFill(['created_at' => $at, 'updated_at' => $at])->saveQuietly();
     };
@@ -160,4 +156,45 @@ test('the dashboard payments count ticket bookings, but not quotations or cancel
     $statuses = $this->actingAs($admin)->get('/admin/dashboard')->assertOk()->viewData('analytics')['payment_statuses'];
 
     expect($statuses)->toBe(['fully_paid' => 1, 'deposit_paid' => 1, 'unpaid' => 1]);
+});
+
+test('a booking request from the website is an inquiry, not an unpaid booking, until the desk tickets it', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $package = TravelPackage::create([
+        'title' => 'Manila to Japan (Miyakojima) Cruise', 'duration' => '5 Days', 'price' => '₱957', 'rating' => 5,
+        'image' => 'sample.jpg', 'description' => 'Test', 'category' => 'cruise',
+    ]);
+    $request = Booking::create([
+        'booking_reference' => 'AMG-2026-B5TLN5H3', 'travel_package_id' => $package->id,
+        'customer_name' => 'sally aguete', 'customer_email' => 'sally@example.com', 'customer_phone' => '09171234567',
+        'travel_date' => now()->addMonth()->toDateString(), 'number_of_passengers' => 3,
+        'amount_due' => 957, 'status' => 'pending', 'payment_status' => 'unpaid',
+    ]);
+
+    $response = $this->actingAs($admin)->get('/admin/dashboard')->assertOk();
+    $stats = $response->viewData('stats');
+    $analytics = $response->viewData('analytics');
+
+    expect($stats['total_bookings'])->toBe(0)
+        ->and($stats['total_inquiries'])->toBe(1)
+        ->and($stats['website_requests'])->toBe(1)
+        ->and($analytics['payment_statuses'])->toBe(['fully_paid' => 0, 'deposit_paid' => 0, 'unpaid' => 0])
+        ->and($analytics['revenue_total'])->toBe(0.0)
+        ->and($analytics['total_passengers'])->toBe(0);
+    $response->assertDontSee('AMG-2026-B5TLN5H3')->assertSee('1 website request');
+
+    // Booked by the desk, it counts once, as the ticket, and the inquiry has converted.
+    $ticket = TicketBooking::create([
+        'booking_reference' => 'TKT-DOM-00000001', 'created_by' => $admin->id, 'travel_type' => 'international', 'trip_type' => 'round_trip',
+        'package_type' => 'with_package', 'origin' => 'Manila (MNL)', 'destination' => 'Miyakojima, Japan', 'departure_date' => now()->addMonth()->toDateString(),
+        'total_passengers' => 3, 'adults_count' => 3, 'contact_name' => 'sally aguete', 'total_amount' => 2871,
+    ]);
+    $request->update(['ticket_booking_id' => $ticket->id]);
+
+    $response = $this->actingAs($admin)->get('/admin/dashboard')->assertOk();
+    expect($response->viewData('stats')['total_bookings'])->toBe(1)
+        ->and($response->viewData('stats')['package_bookings'])->toBe(1)
+        ->and($response->viewData('stats')['total_inquiries'])->toBe(0)
+        ->and($response->viewData('analytics')['conversion_rate'])->toBe(100.0)
+        ->and($response->viewData('analytics')['payment_statuses']['unpaid'])->toBe(1);
 });

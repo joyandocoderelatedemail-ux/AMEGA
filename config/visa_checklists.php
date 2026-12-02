@@ -154,6 +154,34 @@ return [
         ], $minor),
     ],
 
+    // UAE Visa Application Flow and Checklist (November 2026): its own flow is in config/visa_flows.php.
+    'United Arab Emirates' => (function () use ($r, $variant): array {
+        $applicant = fn (bool $hotelIfApplicable) => [
+            $r('passport_copy', 'Clear scanned copy of passport', ['doc' => 'passport_scan']),
+            $r('prev_visa', 'Previous UAE visa, if any', ['optional' => true]),
+            $r('photos', '1 passport-size photo (white background)'),
+            $r('employment_cert', 'COE, if employed', ['optional' => true]),
+            $r('itr', 'ITR Form 2316 or 1701, if applicable', ['optional' => true]),
+            $r('bir_2303', 'BIR Form 2303, if business owner', ['optional' => true]),
+            $r('business_permit', "Business Permit / Mayor's Permit, if business owner", ['optional' => true]),
+            $r('hotel', $hotelIfApplicable ? 'Hotel accommodation, if applicable' : 'Hotel accommodation', $hotelIfApplicable ? ['optional' => true] : []),
+            $r('flight', 'Round-trip flight ticket'),
+            $r('psa_birth', 'Birth certificate'),
+            $r('bank_statements', 'Bank statements for the past 6 months'),
+        ];
+        $note = 'All documents must be submitted as clear scanned copies. Additional documents may be required depending on the applicant\'s circumstances or upon request.';
+
+        return [
+            'uae_tourist' => $variant('Tourist Visa', 'tourist', $applicant(false), [], null, $note),
+            'uae_visit_relatives' => $variant('Visiting Relatives / Friends', 'family', $applicant(true), [
+                $r('sp_ejari', 'Ejari / Contract of Lease'),
+                $r('sp_emirates_id', 'Emirates ID copy'),
+                $r('sp_passport', 'Passport copy'),
+                $r('sp_bank_statements', 'Bank statements for the past 6 months, if sponsoring', ['optional' => true]),
+            ], null, $note),
+        ];
+    })(),
+
     'United Kingdom' => [
         'uk_tourist' => $variant('Tourist', 'tourist', [
             $origPassport, $passportCopy, $photos, $form, $psaBirth, $psaMarriage,

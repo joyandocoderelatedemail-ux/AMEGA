@@ -52,6 +52,10 @@ class VisaApprovalController extends Controller
 
     public function approve(Request $request, string $kind, int $id): RedirectResponse
     {
+        if ($kind === 'payout') {
+            return $this->decidePayout($request, $id, true);
+        }
+
         $request->validate(
             ['admin_acknowledged' => ['accepted']] + Commissions::rules($request->user()),
             ['admin_acknowledged.accepted' => 'Tick the acknowledgement to confirm you reviewed the details.'],
@@ -83,6 +87,10 @@ class VisaApprovalController extends Controller
 
     public function reject(Request $request, string $kind, int $id): RedirectResponse
     {
+        if ($kind === 'payout') {
+            return $this->decidePayout($request, $id, false);
+        }
+
         $validated = $request->validate(
             ['review_note' => ['required', 'string', 'max:2000']],
             ['review_note.required' => 'Say what the agent needs to correct.'],
@@ -160,6 +168,47 @@ class VisaApprovalController extends Controller
         return null;
     }
 
+    /**
+     * Approve paying the visa fee (with the admin's acknowledgement) or return the request with a note. Nobody approves
+     * a payment they asked for, unless they are the desk's only approver (who is approved on asking).
+     */
+    private function decidePayout(Request $request, int $id, bool $approve): RedirectResponse
+    {
+        $validated = $request->validate(
+            $approve ? ['admin_acknowledged' => ['accepted']] : ['review_note' => ['required', 'string', 'max:2000']],
+            ['admin_acknowledged.accepted' => 'Tick the acknowledgement to confirm the visa fee payment is correct.', 'review_note.required' => 'Say why the payment is not approved.'],
+        );
+
+        $file = VisaApplication::findOrFail($id);
+        $user = $request->user();
+
+        if ($file->visa_payout_status !== 'requested') {
+            return back()->with('error', "The visa fee payment on {$file->reference} is not waiting for approval.");
+        }
+        if (! $user->hasPermission('visa_assistance.approve')) {
+            return back()->with('error', 'You do not have the Approve permission for this desk.');
+        }
+        if ($file->visa_payout_requested_by === $user->id && ! Approvals::selfApproves($user, 'visa_assistance')) {
+            return back()->with('error', 'You asked for this payment yourself, so another approver must approve it.');
+        }
+
+        $file->forceFill([
+            'visa_payout_status' => $approve ? 'approved' : 'returned',
+            'visa_payout_reviewed_by' => $user->id,
+            'visa_payout_reviewed_at' => now(),
+            'visa_payout_note' => $approve ? null : trim($validated['review_note']),
+        ])->save();
+
+        $amount = $file->currency.' '.number_format((float) $file->visa_payout_amount, 2);
+        ActivityLogger::log('Visa Assistance', $approve ? 'PAYOUT_APPROVE' : 'PAYOUT_RETURN', $approve
+            ? "Approved paying the visa fee of {$amount} on {$file->reference} (acknowledged by {$user->name})"
+            : "Returned the visa fee payment on {$file->reference}: ".trim($validated['review_note']));
+
+        return redirect()->route('admin.visa-approvals.index')->with('success', $approve
+            ? "Visa fee payment of {$amount} on {$file->reference} approved. The agent can pay it and record it."
+            : "Visa fee payment on {$file->reference} returned to the agent.");
+    }
+
     private function tell(?User $user, VisaEditRequestNotification $notification): void
     {
         if ($user === null || blank($user->email)) {
@@ -190,7 +239,32 @@ class VisaApprovalController extends Controller
             default => collect(),
         };
 
-        return $files->concat($edits->map(fn (VisaApplication $file): array => $this->editRow($file)))->values();
+        // A visa fee AMEGA pays (VisaFlow 'pays_visa_fee') waits here too, in the tab of its own approval.
+        $payouts = VisaApplication::with(['payoutRequestedBy:id,name', 'payoutReviewedBy:id,name'])
+            ->where('visa_payout_status', ['pending' => 'requested', 'approved' => 'approved', 'returned' => 'returned'][$status] ?? '-')->get();
+
+        return $files->concat($edits->map(fn (VisaApplication $file): array => $this->editRow($file)))
+            ->concat($payouts->map(fn (VisaApplication $file): array => $this->payoutRow($file)))->values();
+    }
+
+    /** @return array<string, mixed> */
+    private function payoutRow(VisaApplication $file): array
+    {
+        $at = $file->visa_payout_status === 'requested' ? $file->visa_payout_requested_at : $file->visa_payout_reviewed_at;
+        $money = fn ($amount) => $file->currency.' '.number_format((float) $amount, 2);
+
+        return [
+            'payout' => true,
+            'kind' => 'payout',
+            'agent' => $file->payoutRequestedBy?->name,
+            'reviewer' => $file->payoutReviewedBy?->name,
+            'note' => $file->visa_payout_note,
+            'summary' => 'Pay the visa fee of '.$money($file->visa_payout_amount).($file->visa_duration_days ? " ({$file->visa_duration_days}-day visa)" : '')
+                .' · the client paid '.$money($file->amount_paid).' of '.$money($file->total_amount)
+                .($file->visa_paid_out_at ? ' · paid '.$file->visa_paid_out_at->format('M j, Y').' (ref. '.$file->visa_payout_reference.')' : ''),
+            'at' => $at,
+            'sort' => $at?->timestamp ?? 0,
+        ] + $this->row($file);
     }
 
     /** @return array<string, mixed> */

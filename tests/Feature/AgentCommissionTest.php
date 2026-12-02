@@ -247,6 +247,9 @@ test('a Visa Extension approval records the commission for the agent who sent it
         'extension_payment' => ['payment_type' => 'downpayment'],
     ])->assertSessionHasNoErrors();
 
+    // The admin can also approve from the client sheet itself, and sets the commission there too.
+    $this->actingAs($admin)->get(route('admin.client-sheets.edit', ['client_sheet' => $folder, 'preview' => 1]))->assertOk()->assertSee('Agent commission (₱)', false);
+
     $this->actingAs($admin)->post(route('admin.immigration-approvals.approve', ['extensions', $folder->id]), ['admin_acknowledged' => 1, 'commission' => '150.25'])
         ->assertSessionHasNoErrors()->assertSessionHas('success');
 

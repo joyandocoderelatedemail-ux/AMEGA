@@ -12,6 +12,7 @@ use App\Models\LocalTourBooking;
 use App\Models\Scopes\OwnFilesScope;
 use App\Models\SrrvApplication;
 use App\Models\SrrvRenewal;
+use App\Models\SrrvServiceRequest;
 use App\Models\TicketBooking;
 use App\Models\TicketPayment;
 use App\Models\VisaApplication;
@@ -106,56 +107,88 @@ class CashierController extends Controller
         ]);
     }
 
-    /**
-     * Agree the payment terms: how many payments, and how many days apart. The schedule (1st payment,
-     * 2nd... the final payment) and its due dates follow from them, starting today.
-     */
+    /** The ticket's payment type: full, downpayment, or terms (how many payments, how many days apart). */
     public function setTerms(Request $request, TicketBooking $ticket): RedirectResponse
     {
-        if ($reason = TicketPaymentRecorder::blockedReason($ticket)) {
-            return back()->with('error', $reason);
-        }
-
         if ($ticket->isFullyPaid()) {
             return back()->with('error', 'This booking is already paid in full, so there are no terms to set.');
         }
 
+        return $this->savePaymentPlan($request, $ticket, TicketPaymentRecorder::blockedReason($ticket), 'Ticketing', $ticket->booking_reference);
+    }
+
+    /** Take the terms off: the booking goes back to full payment. */
+    public function clearTerms(Request $request, TicketBooking $ticket): RedirectResponse
+    {
+        $request->merge(['payment_type' => 'full']);
+
+        return $this->savePaymentPlan($request, $ticket, null, 'Ticketing', $ticket->booking_reference);
+    }
+
+    /** The payment type on a file from any other desk: the same form and the same rules as a ticket's. */
+    public function setPaymentPlan(Request $request, string $desk, int $id, ?string $kind = null): RedirectResponse
+    {
+        [$file, $blocked, $module, $reference] = match ($desk) {
+            'visa' => [$f = $this->visaFile($id), VisaPaymentRecorder::blockedReason($f), 'Visa Assistance', $f->reference],
+            'local-tour' => [$f = $this->localTourFile($id), LocalTourPaymentRecorder::blockedReason($f), 'Local Tours', $f->reference],
+            'srrv' => [$f = $this->srrvFile($id), SrrvPaymentRecorder::blockedReason($f), 'SRRV', $f->reference],
+            'srrv-renewal' => [$f = SrrvRenewal::withoutGlobalScope(OwnFilesScope::class)->findOrFail($id), SrrvPaymentRecorder::blockedReason($f), 'SRRV', $f->reference],
+            'srrv-request' => [$f = SrrvServiceRequest::withoutGlobalScope(OwnFilesScope::class)->findOrFail($id), SrrvPaymentRecorder::blockedReason($f), 'SRRV', $f->reference],
+            'extension' => [$f = $this->extensionRow($id), ImmigrationExtensionPaymentRecorder::blockedReason($f), 'Immigration', $f->soa_or_number ?? 'Visa Extension'],
+            'case' => [$f = $this->immigrationCase((string) $kind, $id), ImmigrationCasePaymentRecorder::blockedReason($f), 'Immigration', $f->reference()],
+            default => abort(404),
+        };
+
+        return $this->savePaymentPlan($request, $file, $blocked, $module, $reference);
+    }
+
+    /**
+     * Keep how the client pays: in full, a downpayment (any part now, the rest later), or terms. Terms lay out
+     * equal payments a set number of days apart, the first due today.
+     */
+    private function savePaymentPlan(Request $request, Model $file, ?string $blocked, string $module, ?string $reference): RedirectResponse
+    {
+        if ($blocked) {
+            return back()->with('error', $blocked);
+        }
+
+        if ($file->paymentPlanBalance() <= 0) {
+            return back()->with('error', 'This file is already paid in full, so there is no payment type to set.');
+        }
+
+        // An older form sent only the terms, with no payment type: that is terms.
+        $request->mergeIfMissing(['payment_type' => 'terms']);
+
         $validated = $request->validate([
-            'payment_type' => ['nullable', 'in:full,terms'],
-            'terms_payments' => ['required_unless:payment_type,full', 'nullable', 'integer', 'min:2', 'max:12'],
-            'terms_days' => ['required_unless:payment_type,full', 'nullable', 'integer', 'min:1', 'max:365'],
+            'payment_type' => ['required', 'in:'.implode(',', array_keys(TicketBooking::PAYMENT_PLANS))],
+            'terms_payments' => ['required_if:payment_type,terms', 'nullable', 'integer', 'min:2', 'max:12'],
+            'terms_days' => ['required_if:payment_type,terms', 'nullable', 'integer', 'min:1', 'max:365'],
         ], [
-            'terms_payments.required' => 'Choose how many payments.',
-            'terms_payments.min' => 'Terms need at least two payments. For one payment, leave the terms off.',
-            'terms_days.required' => 'Enter the number of days between payments.',
+            'terms_payments.required_if' => 'Choose how many payments.',
+            'terms_payments.min' => 'Terms need at least two payments. For one payment, choose Full payment.',
+            'terms_days.required_if' => 'Enter the number of days between payments.',
             'terms_days.min' => 'Enter at least one day between payments.',
         ]);
 
-        // Full payment: the whole balance in one go, so there are no terms.
-        if (($validated['payment_type'] ?? 'terms') === 'full') {
-            return $this->clearTerms($request, $ticket, 'Full payment: the client pays the whole balance in one go.');
-        }
+        $type = $validated['payment_type'];
+        $terms = $type === 'terms';
 
-        $ticket->update([
-            'terms_payments' => (int) $validated['terms_payments'],
-            'terms_days' => (int) $validated['terms_days'],
-            'terms_start' => today(),
-            'terms_set_by' => $request->user()->id,
-        ]);
+        $file->forceFill([
+            'payment_plan' => $type,
+            'terms_payments' => $terms ? (int) $validated['terms_payments'] : null,
+            'terms_days' => $terms ? (int) $validated['terms_days'] : null,
+            'terms_start' => $terms ? today() : null,
+            'terms_set_by' => $terms ? $request->user()->id : null,
+        ])->save();
 
-        ActivityLogger::log('Ticketing', 'PAYMENT_TERMS', "Set payment terms on {$ticket->booking_reference}: {$ticket->terms_payments} payments, {$ticket->terms_days} days apart", ['ticket_id' => $ticket->id]);
+        $what = $terms ? "Terms: {$file->terms_payments} payments, {$file->terms_days} days apart" : TicketBooking::PAYMENT_PLANS[$type];
+        ActivityLogger::log($module, 'PAYMENT_TERMS', "Set the payment type on {$reference}: {$what}", ['file' => $file::class, 'file_id' => $file->getKey()]);
 
-        return back()->with('success', "Terms set: {$ticket->terms_payments} payments, {$ticket->terms_days} days apart.");
-    }
-
-    /** Take the terms off: the booking goes back to being paid as the client likes. */
-    public function clearTerms(Request $request, TicketBooking $ticket, string $message = 'Payment terms removed.'): RedirectResponse
-    {
-        $ticket->update(['terms_payments' => null, 'terms_days' => null, 'terms_start' => null, 'terms_set_by' => null]);
-
-        ActivityLogger::log('Ticketing', 'PAYMENT_TERMS', "Removed the payment terms on {$ticket->booking_reference}", ['ticket_id' => $ticket->id]);
-
-        return back()->with('success', $message);
+        return back()->with('success', match ($type) {
+            'terms' => "Terms set: {$file->terms_payments} payments, {$file->terms_days} days apart.",
+            'downpayment' => 'Downpayment: the client pays part now and the balance later.',
+            default => 'Full payment: the client pays the whole balance in one go.',
+        });
     }
 
     /** The client's Statement of Account for a booking, printable at any time. */
@@ -318,7 +351,17 @@ class CashierController extends Controller
             ->paginate(20, ['*'], 'renewals_page')
             ->withQueryString();
 
-        return view('cashier.srrv-index', ['files' => $files, 'renewals' => $renewals, 'paid' => $paid]);
+        // Terminations, re-stampings and conversions the admin approved, with fees to collect.
+        $requests = SrrvServiceRequest::withoutGlobalScope(OwnFilesScope::class)
+            ->when($paid, fn ($q) => $q->paidInFull(), fn ($q) => $q->awaitingPayment())
+            ->when($request->filled('search'), $search)
+            ->with('creator:id,name')
+            ->orderByRaw('reviewed_at IS NULL')
+            ->latest('reviewed_at')
+            ->paginate(20, ['*'], 'requests_page')
+            ->withQueryString();
+
+        return view('cashier.srrv-index', ['files' => $files, 'renewals' => $renewals, 'requests' => $requests, 'paid' => $paid]);
     }
 
     /** An SRRV application's Statement of Account, printable at any time. */
@@ -343,8 +386,29 @@ class CashierController extends Controller
         ], route('cashier.srrv.renewals.show', $file->id));
     }
 
+    /** A service request's Statement of Account: its US dollar fee and its peso fee, each in its own currency. */
+    public function srrvRequestSoa(int $serviceRequest): View
+    {
+        $file = SrrvServiceRequest::withoutGlobalScope(OwnFilesScope::class)->findOrFail($serviceRequest);
+
+        return $this->srrvStatement($file, array_values(array_filter([
+            (float) $file->fee_usd > 0 ? [$file->usdLabel(), 'USD', (float) $file->fee_usd, (float) $file->paid_usd] : null,
+            (float) $file->fee_php > 0 ? [$file->phpLabel(), 'PHP', (float) $file->fee_php, (float) $file->paid_php] : null,
+        ])), route('cashier.srrv.requests.show', $file->id));
+    }
+
+    public function srrvRequestShow(int $serviceRequest): View
+    {
+        return $this->srrvPaymentPage(SrrvServiceRequest::withoutGlobalScope(OwnFilesScope::class)->findOrFail($serviceRequest));
+    }
+
+    public function srrvRequestStore(Request $request, int $serviceRequest, SrrvPaymentRecorder $recorder): RedirectResponse
+    {
+        return $this->takeSrrvPayment($request, SrrvServiceRequest::withoutGlobalScope(OwnFilesScope::class)->findOrFail($serviceRequest), $recorder, 'cashier.srrv.requests.show');
+    }
+
     /** @param  list<array{0: string, 1: string, 2: float, 3: float}>  $lines  what is charged: label, currency, amount, paid */
-    private function srrvStatement(SrrvApplication|SrrvRenewal $file, array $lines, string $backUrl): View
+    private function srrvStatement(SrrvApplication|SrrvRenewal|SrrvServiceRequest $file, array $lines, string $backUrl): View
     {
         $file->load(['payments.receivedBy', 'creator']);
 
@@ -371,7 +435,7 @@ class CashierController extends Controller
         return $this->takeSrrvPayment($request, SrrvRenewal::withoutGlobalScope(OwnFilesScope::class)->findOrFail($renewal), $recorder, 'cashier.srrv.renewals.show');
     }
 
-    private function srrvPaymentPage(SrrvApplication|SrrvRenewal $file): View
+    private function srrvPaymentPage(SrrvApplication|SrrvRenewal|SrrvServiceRequest $file): View
     {
         $file->load(['payments.receivedBy', 'creator', 'reviewedBy']);
 
@@ -379,7 +443,7 @@ class CashierController extends Controller
     }
 
     /** A payment on an SRRV application or ID renewal: the same rules, acknowledgement and messages for both. */
-    private function takeSrrvPayment(Request $request, SrrvApplication|SrrvRenewal $file, SrrvPaymentRecorder $recorder, string $showRoute): RedirectResponse
+    private function takeSrrvPayment(Request $request, SrrvApplication|SrrvRenewal|SrrvServiceRequest $file, SrrvPaymentRecorder $recorder, string $showRoute): RedirectResponse
     {
         if ($reason = SrrvPaymentRecorder::blockedReason($file)) {
             return back()->with('error', $reason);
@@ -398,6 +462,12 @@ class CashierController extends Controller
         }
 
         $file->refresh();
+
+        if ($file instanceof SrrvServiceRequest) {
+            return redirect()->route($showRoute, $file->id)->with('success', $file->isFullyPaid()
+                ? "Payment recorded. {$file->reference} is paid in full."
+                : "Payment recorded on {$file->reference}. {$file->usdLabel()} balance: USD ".number_format($file->usdBalance(), 2)."; {$file->phpLabel()} balance: PHP ".number_format($file->phpBalance(), 2).'.');
+        }
 
         if ($file instanceof SrrvRenewal) {
             $left = 'PRA fee balance: USD '.number_format($file->feeBalance(), 2).'; service fee balance: '.($file->service_currency ?: 'PHP').' '.number_format($file->serviceBalance(), 2).'.';
@@ -552,6 +622,7 @@ class CashierController extends Controller
                 : ['wait', 'The visa is not renewed yet: it is renewed when the first payment is recorded.'],
             'blockedReason' => ImmigrationExtensionPaymentRecorder::blockedReason($row),
             'storeUrl' => route('cashier.immigration.store', $row->id),
+            'planUrl' => route('cashier.payment-plan', ['extension', $row->id]),
         ]);
     }
 
@@ -598,6 +669,7 @@ class CashierController extends Controller
                 : ['wait', 'Not filed with the BI yet: the agent can mark it Submitted once the first payment is recorded.'],
             'blockedReason' => ImmigrationCasePaymentRecorder::blockedReason($case),
             'storeUrl' => route('cashier.immigration.cases.store', [$kind, $id]),
+            'planUrl' => route('cashier.payment-plan', ['case', $id, $kind]),
         ]);
     }
 

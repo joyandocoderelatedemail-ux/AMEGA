@@ -82,3 +82,30 @@ test('an admin adding an unpaid extension approves it but waits for the cashier 
     expect($sheet->fresh()->extensionAt(1)->approval_status)->toBe('approved')
         ->and($sheet->fresh()->visa_expiry_date->toDateString())->toBe('2026-10-21');
 });
+
+test('the cashier sets a Visa Extension\'s payment type: downpayment, or terms with a schedule', function () {
+    [$admin, $cashier, $sheet, $row] = unpaidExtension($this);
+    $this->actingAs($admin)->post(route('admin.immigration-approvals.approve', ['extensions', $sheet->id]), ['admin_acknowledged' => 1]);
+
+    // The same Payment type dropdown as every other cashier screen.
+    $this->actingAs($cashier)->get(route('cashier.immigration.show', $row->id))->assertOk()
+        ->assertSee('Payment type')->assertSee('<option value="downpayment"', false)->assertSee('Save payment type');
+
+    $this->actingAs($cashier)->post(route('cashier.payment-plan', ['extension', $row->id]), ['payment_type' => 'downpayment'])
+        ->assertSessionHasNoErrors()->assertSessionHas('success', fn (string $m) => str_contains($m, 'Downpayment'));
+    expect($row->fresh()->paymentPlan())->toBe('downpayment')->and($row->fresh()->hasTerms())->toBeFalse();
+
+    $this->actingAs($cashier)->post(route('cashier.payment-plan', ['extension', $row->id]), ['payment_type' => 'terms', 'terms_payments' => 2, 'terms_days' => 15])
+        ->assertSessionHasNoErrors();
+    $row = $row->fresh();
+    expect($row->paymentPlan())->toBe('terms')
+        ->and(array_column($row->paymentSchedule(), 'amount'))->toBe([1465.0, 1465.0])
+        ->and($row->suggestedPayment())->toBe(1465.0);
+
+    $this->actingAs($cashier)->get(route('cashier.immigration.show', $row->id))->assertOk()->assertSee('1st payment')->assertSee('Final payment');
+
+    // Terms need a number of payments; a desk that does not exist is a 404.
+    $this->actingAs($cashier)->post(route('cashier.payment-plan', ['extension', $row->id]), ['payment_type' => 'terms', 'terms_days' => 15])
+        ->assertSessionHasErrors('terms_payments');
+    $this->actingAs($cashier)->post(route('cashier.payment-plan', ['nope', $row->id]), ['payment_type' => 'full'])->assertNotFound();
+});

@@ -58,6 +58,9 @@
 
             <p class="text-sm {{ $progress[0] === 'ok' ? 'text-emerald-700' : 'text-amber-700' }}">{{ $progress[1] }}</p>
 
+            {{-- Payment type: full, downpayment or terms; the same block on every cashier screen. --}}
+            @include('cashier._payment-plan', ['file' => $file, 'action' => $planUrl, 'canSet' => ! $blockedReason && $balance > 0, 'currency' => $currency])
+
             @if ($blockedReason)
                 <p class="rounded-lg border px-3 py-2 text-sm {{ $balance <= 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800' }}">{{ $blockedReason }}</p>
             @else
@@ -66,7 +69,7 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label for="amount" class="block text-xs font-semibold text-slate-600 mb-1">Amount received *</label>
-                            <input id="amount" type="number" step="0.01" min="0.01" max="{{ $balance }}" name="amount" required value="{{ old('amount', number_format($balance, 2, '.', '')) }}" class="{{ $control }}">
+                            <input id="amount" type="number" step="0.01" min="0.01" max="{{ $balance }}" name="amount" required value="{{ old('amount', number_format(min($balance, $file->suggestedPayment()), 2, '.', '')) }}" class="{{ $control }}">
                             <p class="mt-1 text-xs text-slate-500">A down payment, or the balance of {{ $currency }}{{ number_format($balance, 2) }}.</p>
                         </div>
                         <div>

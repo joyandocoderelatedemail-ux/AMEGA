@@ -10,6 +10,7 @@ use App\Models\VisaApplicationDocument;
 use App\Models\VisaPayment;
 use App\Models\VisaPricingTier;
 use App\Notifications\ClientCaseNotification;
+use App\Notifications\DeskApprovalRequestedNotification;
 use App\Notifications\FileStatusChangedNotification;
 use App\Notifications\VisaEditRequestNotification;
 use App\Notifications\VisaStageDoneNotification;
@@ -27,6 +28,7 @@ use App\Support\DocumentStorage;
 use App\Support\FormSpec;
 use App\Support\ServiceList;
 use App\Support\VisaChecklist;
+use App\Support\VisaFlow;
 use App\Support\VisaWorksheets;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +38,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -345,9 +348,11 @@ class VisaApplicationController extends Controller
             'destination_country' => $destinationCountry,
             'purpose' => $purpose,
             'checklist_key' => $checklistKey,
+            'visa_duration_days' => $serviceType === 'visit_visa' ? $this->visaDuration($validated) : null,
+            'has_inviter' => $serviceType === 'visit_visa' ? $this->hasInviter($validated) : null,
             // Australia and New Zealand are handled without an embassy appearance.
             'requires_appearance' => $destinationCountry
-                ? ! in_array($destinationCountry, VisaApplication::NO_APPEARANCE_COUNTRIES, true)
+                ? (VisaFlow::get($destinationCountry, 'appearance') ?? ! in_array($destinationCountry, VisaApplication::NO_APPEARANCE_COUNTRIES, true))
                 : true,
             'processing_speed' => $processingSpeed,
             'passport_type' => $validated['passport_type'] ?? null,
@@ -587,8 +592,10 @@ class VisaApplicationController extends Controller
             'destination_country' => $destinationCountry,
             'purpose' => $purpose ?? $application->purpose,
             'checklist_key' => $application->usesSteps() ? $checklistKey : $application->checklist_key,
+            'visa_duration_days' => $application->service_type === 'visit_visa' ? $this->visaDuration($validated) : $application->visa_duration_days,
+            'has_inviter' => $application->service_type === 'visit_visa' ? $this->hasInviter($validated) : $application->has_inviter,
             'requires_appearance' => $destinationCountry
-                ? ! in_array($destinationCountry, VisaApplication::NO_APPEARANCE_COUNTRIES, true)
+                ? (VisaFlow::get($destinationCountry, 'appearance') ?? ! in_array($destinationCountry, VisaApplication::NO_APPEARANCE_COUNTRIES, true))
                 : true,
             'processing_speed' => $processingSpeed,
             'passport_type' => $validated['passport_type'] ?? null,
@@ -751,8 +758,15 @@ class VisaApplicationController extends Controller
             // E-Visa Step 2 also takes the fee: the form that carries a service fee saves it, the other records the signature.
             'agreement' => $application->isFeeFirst() && $request->has('service_fee') ? $this->eVisaFee($request, $application) : ['agreement_signed_at' => now()],
             'acknowledged' => ['acknowledgement_signed_at' => now()],
-            // Documents (Non-Immigrant): the Acknowledgment is signed at the same step.
-            'requirements' => $isVisit && $request->input('action') === 'acknowledged' ? ['acknowledgement_signed_at' => now()] : null,
+            // Documents (Non-Immigrant): the Acknowledgment is signed at the same step; a flow that tracks it also
+            // records where the documents stand (Pending, Complete Documents, On Hold, For Verification).
+            'requirements' => match ($isVisit ? $request->input('action') : null) {
+                'acknowledged' => ['acknowledgement_signed_at' => now()],
+                'documents_status' => $application->flowRule('document_statuses')
+                    ? $request->validate(['documents_status' => ['required', Rule::in(array_keys(VisaApplication::DOCUMENT_STATUSES))]])
+                    : null,
+                default => null,
+            },
             'drafting' => match ($isVisit ? $request->input('action') : null) {
                 'drafted' => ['drafted_by' => Auth::id(), 'drafted_at' => now()],
                 // Official Website Encoding: the details are on the embassy's website, with its reference if it gave one.
@@ -796,6 +810,11 @@ class VisaApplicationController extends Controller
 
         if ($updates === null) {
             return back()->with('error', 'There is nothing to record at this stage.');
+        }
+
+        // A flow where AMEGA pays the visa fee: nothing is submitted until it is paid (after the admin approved it).
+        if ($isVisit && $application->status === 'lodged' && $application->flowRule('pays_visa_fee') && $application->visa_paid_out_at === null) {
+            return back()->with('error', 'Pay the visa fee first: request it from the admin, then record the payment once it is approved and paid.');
         }
 
         $application->update($updates);
@@ -858,6 +877,120 @@ class VisaApplicationController extends Controller
      *
      * @throws ValidationException
      */
+    /**
+     * Ask the admin to approve paying the visa fee (a flow where AMEGA pays it, VisaFlow 'pays_visa_fee'): only once
+     * the client has paid in full. The desk's sole approver has their own request approved on the spot, as with files.
+     */
+    public function requestPayout(Request $request, VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+        if ($blocker = $application->payoutRequestBlocker()) {
+            return back()->with('error', $blocker);
+        }
+
+        $user = $request->user();
+        $application->forceFill([
+            'visa_payout_status' => 'requested',
+            'visa_payout_amount' => (float) $application->visa_fee,
+            'visa_payout_requested_by' => $user->id,
+            'visa_payout_requested_at' => now(),
+            'visa_payout_reviewed_by' => null,
+            'visa_payout_reviewed_at' => null,
+            'visa_payout_note' => null,
+        ]);
+
+        if (Approvals::selfApproves($user, 'visa_assistance')) {
+            $application->forceFill(['visa_payout_status' => 'approved', 'visa_payout_reviewed_by' => $user->id, 'visa_payout_reviewed_at' => now()])->save();
+            ActivityLogger::log('Visa Assistance', 'SELF_APPROVE', "Self-approved the visa fee payment of {$application->currency} ".number_format((float) $application->visa_fee, 2)." on {$application->reference} ({$user->name} is the only approver for this desk)");
+
+            return back()->with('success', 'Visa fee payment approved. Record it once it is paid.');
+        }
+
+        $application->save();
+        ActivityLogger::log('Visa Assistance', 'PAYOUT_REQUEST', "Asked to pay the visa fee of {$application->currency} ".number_format((float) $application->visa_fee, 2)." on {$application->reference}");
+
+        try {
+            Notification::send(
+                Approvals::recipients('visa_assistance', $user),
+                new DeskApprovalRequestedNotification('Visa Assistance', 'Visa fee payment: '.$application->client_name, (string) $application->reference, $user->name, route('admin.visa-approvals.index'), false),
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return back()->with('success', 'The visa fee payment is sent to the admin for approval.');
+    }
+
+    /** Record the visa fee AMEGA paid, once the admin approved it: the date, the receipt or reference no. and its scan. */
+    public function recordPayout(Request $request, VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+        if ($application->visa_payout_status !== 'approved' || $application->visa_paid_out_at !== null) {
+            return back()->with('error', $application->visa_paid_out_at ? 'The visa fee payment is already recorded.' : 'The admin must approve the visa fee payment before it is paid.');
+        }
+
+        $validated = $request->validate([
+            'visa_paid_out_at' => ['required', 'date', 'before_or_equal:today'],
+            'visa_payout_reference' => ['required', 'string', 'max:100'],
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+        ], [
+            'visa_payout_reference.required' => 'Enter the receipt or reference number of the visa fee payment.',
+            'receipt.required' => 'Upload the receipt of the visa fee payment.',
+        ]);
+
+        $receipt = $request->file('receipt');
+        $application->documents()->create([
+            'document_type' => 'visa_fee_receipt',
+            'file_path' => $receipt->store("visa/{$application->reference}", DocumentStorage::diskName()),
+            'original_name' => $receipt->getClientOriginalName(),
+            'file_size' => $receipt->getSize(),
+            'mime_type' => $receipt->getClientMimeType(),
+            'status' => 'uploaded',
+        ]);
+        $application->forceFill([
+            'visa_paid_out_at' => $validated['visa_paid_out_at'],
+            'visa_payout_reference' => $validated['visa_payout_reference'],
+        ])->save();
+
+        ActivityLogger::log('Visa Assistance', 'PAYOUT_RECORDED', "Paid the visa fee of {$application->currency} ".number_format((float) $application->visa_payout_amount, 2)." on {$application->reference} (ref. {$validated['visa_payout_reference']})");
+
+        return back()->with('success', 'Visa fee payment recorded. The application can now be submitted.');
+    }
+
+    /** The visa duration, for a destination priced by it (config/visa_flows.php): required, and one it offers. */
+    private function visaDuration(array $validated): ?int
+    {
+        $durations = VisaFlow::durations($validated['destination_country'] ?? null);
+        if ($durations === []) {
+            return null;
+        }
+
+        $days = (int) ($validated['visa_duration_days'] ?? 0);
+        if (! array_key_exists($days, $durations)) {
+            throw ValidationException::withMessages(['visa_duration_days' => 'Choose the visa duration: '.implode(' or ', $durations).'.']);
+        }
+
+        return $days;
+    }
+
+    /** Whether the client has an inviter, for a destination that asks (config/visa_flows.php): required there. */
+    private function hasInviter(array $validated): ?bool
+    {
+        if (! VisaFlow::get($validated['destination_country'] ?? null, 'asks_inviter')) {
+            return null;
+        }
+
+        if (! isset($validated['has_inviter'])) {
+            throw ValidationException::withMessages(['has_inviter' => 'Answer whether the client has an inviter.']);
+        }
+
+        return (bool) $validated['has_inviter'];
+    }
+
     private function visaType(array $validated): array
     {
         $key = $validated['checklist_key'] ?? null;
@@ -1278,7 +1411,9 @@ class VisaApplicationController extends Controller
     private function agreementApplicants(VisaApplication $application): int
     {
         $named = max(1, $application->applicants->count());
-        $price = (float) VisaPricingTier::countryRates()->where('country', $application->destination_country)->value('amount');
+        // A destination priced by visa duration (the UAE) is priced by the file's own duration.
+        $price = (float) (VisaPricingTier::forDuration($application->destination_country, $application->visa_duration_days)?->amount
+            ?? VisaPricingTier::countryRates()->where('country', $application->destination_country)->value('amount'));
         $priced = $price > 0 ? ((float) $application->service_fee + (float) $application->visa_fee) / $price : 0;
 
         return $priced > $named && floor($priced) === $priced ? (int) $priced : $named;
@@ -1545,7 +1680,8 @@ class VisaApplicationController extends Controller
     private function priceList(): array
     {
         return [
-            'countryRates' => VisaPricingTier::countryRates()->get(),
+            // One entry per country: the UAE has a row per visa duration.
+            'countryRates' => VisaPricingTier::countryRates()->get()->unique('country')->values(),
             'eVisaRate' => (float) (VisaPricingTier::published()
                 ->forService('e_visa')
                 ->orderBy('sort_order')
@@ -1581,6 +1717,8 @@ class VisaApplicationController extends Controller
         if ($serviceType === 'visit_visa') {
             $rules['destination_country'] = ['required', 'string', 'max:255'];
             $rules['checklist_key'] = ['nullable', 'string', 'max:100'];
+            $rules['visa_duration_days'] = ['nullable', 'integer'];
+            $rules['has_inviter'] = ['nullable', 'boolean'];
             $rules['purpose'] = ['required_without:checklist_key', 'nullable', 'in:'.implode(',', VisaApplication::PURPOSES)];
             $rules['processing_speed'] = ['nullable', 'in:'.implode(',', VisaApplication::PROCESSING_SPEEDS)];
             $rules['insurance_included'] = ['nullable', 'boolean'];

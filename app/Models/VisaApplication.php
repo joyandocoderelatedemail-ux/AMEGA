@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasEditRequests;
+use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\OwnFilesScope;
 use App\Support\VisaChecklist;
+use App\Support\VisaFlow;
 use App\Support\VisaWorksheets;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Builder;
@@ -30,6 +32,7 @@ class VisaApplication extends Model
     }
 
     use HasEditRequests, HasFactory, NeedsAdminApproval;
+    use HasPaymentPlan;
 
     /** The services at one counter. */
     public const SERVICE_TYPES = ['visit_visa', 'e_visa', 'passporting', 'citizenship'];
@@ -76,6 +79,17 @@ class VisaApplication extends Model
 
     /** Once here the file is done: its status is locked. */
     public const FINISHED_STATUSES = ['released', 'cancelled'];
+
+    /** Where the documents stand at Document Collection, on flows that track it (VisaFlow 'document_statuses'). */
+    public const DOCUMENT_STATUSES = [
+        'pending' => 'Pending',
+        'complete' => 'Complete Documents',
+        'on_hold' => 'On Hold',
+        'for_verification' => 'For Verification',
+    ];
+
+    /** The visa fee AMEGA pays out: asked for by the agent, approved (or returned) by an admin, then paid. */
+    public const PAYOUT_STATUSES = ['requested', 'approved', 'returned'];
 
     public const STATUSES = [
         'pending', 'requirements', 'agreement', 'insurance', 'etravel', 'payment',
@@ -273,6 +287,9 @@ class VisaApplication extends Model
         'review_note',
         'acknowledged_by',
         'acknowledged_at',
+        'visa_duration_days',
+        'has_inviter',
+        'documents_status',
     ];
 
     protected function casts(): array
@@ -305,7 +322,51 @@ class VisaApplication extends Model
             'approval_requested_at' => 'datetime',
             'reviewed_at' => 'datetime',
             'acknowledged_at' => 'datetime',
+            'visa_duration_days' => 'integer',
+            'has_inviter' => 'boolean',
+            'visa_payout_amount' => 'decimal:2',
+            'visa_payout_requested_by' => 'integer',
+            'visa_payout_requested_at' => 'datetime',
+            'visa_payout_reviewed_by' => 'integer',
+            'visa_payout_reviewed_at' => 'datetime',
+            'visa_paid_out_at' => 'date',
         ];
+    }
+
+    /** The destination's own Non-Immigrant flow (config/visa_flows.php), or null for the standard one. */
+    public function flow(): ?array
+    {
+        return $this->service_type === 'visit_visa' ? VisaFlow::for($this->destination_country) : null;
+    }
+
+    /** One rule of the destination's flow. */
+    public function flowRule(string $key): mixed
+    {
+        return $this->flow()[$key] ?? null;
+    }
+
+    public function payoutRequestedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'visa_payout_requested_by');
+    }
+
+    public function payoutReviewedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'visa_payout_reviewed_by');
+    }
+
+    /** Why the agent cannot ask for the visa fee payout yet, or null when they can. */
+    public function payoutRequestBlocker(): ?string
+    {
+        return match (true) {
+            ! $this->flowRule('pays_visa_fee') => 'This destination does not have AMEGA pay the visa fee.',
+            $this->visa_paid_out_at !== null => 'The visa fee is already paid.',
+            $this->visa_payout_status === 'requested' => 'The visa fee payment is already with the admin.',
+            $this->visa_payout_status === 'approved' => 'The visa fee payment is already approved: record it once paid.',
+            (float) $this->visa_fee <= 0 => 'Enter the visa fee on the file first.',
+            ! $this->isFullyPaid() => 'The client must pay in full at the cashier before AMEGA pays the visa fee. Balance: '.$this->currency.' '.number_format($this->outstandingBalance(), 2).'.',
+            default => null,
+        };
     }
 
     public function applicants(): HasMany
@@ -330,7 +391,7 @@ class VisaApplication extends Model
      */
     public function stages(): array
     {
-        return self::SERVICE_STAGES[$this->service_type] ?? self::STATUSES;
+        return $this->flowRule('stages') ?? self::SERVICE_STAGES[$this->service_type] ?? self::STATUSES;
     }
 
     /**
@@ -344,6 +405,8 @@ class VisaApplication extends Model
             $this->isEVisa() && isset(self::E_VISA_LABELS[$stage]) => self::E_VISA_LABELS[$stage],
             $this->service_type === 'passporting' && isset(self::PASSPORT_LABELS[$stage]) => self::PASSPORT_LABELS[$stage],
             $this->service_type === 'citizenship' && isset(self::CITIZENSHIP_LABELS[$stage]) => self::CITIZENSHIP_LABELS[$stage],
+            // A destination's own flow names each stage by its step title (Step N is the stage at place N - 1).
+            $this->flow() !== null && ($at = array_search($stage, $this->stages(), true)) !== false => $this->flowRule('steps')[$at + 1] ?? ucfirst($stage),
             $this->usesSteps() && isset(self::VISIT_VISA_LABELS[$stage]) => self::VISIT_VISA_LABELS[$stage],
             $stage === 'released' && $this->service_type === 'e_visa' => 'e-Visa Released',
             $stage === 'released' && $this->service_type === 'passporting' => 'Passport Released',
@@ -587,6 +650,8 @@ class VisaApplication extends Model
             // Documents: everything on the checklist in, and the Acknowledgment signed.
             'requirements' => match (true) {
                 ($missing = $this->missingDocuments()) !== [] => 'Still missing: '.implode('; ', $missing).'.',
+                // A flow that tracks the documents' status moves on only once they are complete.
+                $this->flowRule('document_statuses') && $this->documents_status !== 'complete' => 'The documents are '.strtolower(self::DOCUMENT_STATUSES[$this->documents_status ?? 'pending'] ?? 'pending').': set them to Complete Documents once everything is in and checked.',
                 $this->acknowledgement_signed_at === null => 'Record that the client signed the Acknowledgment of Documents.',
                 default => null,
             },
@@ -599,6 +664,12 @@ class VisaApplication extends Model
             // Submission is where the balance is settled: the file must be fully paid.
             'lodged' => match (true) {
                 ! $this->isFullyPaid() => 'The file must be fully paid before submission: the cashier collects the balance of '.$this->currency.' '.number_format($this->outstandingBalance(), 2).'.',
+                // AMEGA pays the visa fee out (after its own admin approval) before submitting.
+                $this->flowRule('pays_visa_fee') && $this->visa_paid_out_at === null => match ($this->visa_payout_status) {
+                    'requested' => 'The visa fee payment is waiting for admin approval.',
+                    'approved' => 'Record the visa fee payment (date and receipt no.) once it is paid.',
+                    default => 'Request the visa fee payment from the admin, then pay it and record it.',
+                },
                 $this->lodged_at === null => 'Enter the date the application was submitted.',
                 // An embassy appearance has its appointment and biometrics; Australia and New Zealand have none.
                 $this->needsAppearance() && $this->appointment_at === null => 'Enter the appointment schedule.',
@@ -763,7 +834,7 @@ class VisaApplication extends Model
     /** The step titles of this file's process, by step number. */
     public function stepTitles(): array
     {
-        return match ($this->service_type) {
+        return $this->flowRule('steps') ?? match ($this->service_type) {
             'e_visa' => self::E_VISA_STEPS,
             'passporting' => self::PASSPORT_STEPS,
             'citizenship' => self::CITIZENSHIP_STEPS,
@@ -942,7 +1013,7 @@ class VisaApplication extends Model
      */
     public function needsAppearance(): bool
     {
-        return ! in_array($this->destination_country, self::NO_APPEARANCE_COUNTRIES, true);
+        return $this->flowRule('appearance') ?? ! in_array($this->destination_country, self::NO_APPEARANCE_COUNTRIES, true);
     }
 
     public function outstandingBalance(): float

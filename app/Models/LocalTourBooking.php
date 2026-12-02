@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\OwnFilesScope;
 use App\Support\LocalTours;
@@ -28,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[ScopedBy([OwnFilesScope::class])]
 class LocalTourBooking extends Model
 {
+    use HasPaymentPlan;
     use NeedsAdminApproval;
 
     /** The pipeline, in order; cancelling takes a booking off it. */
@@ -42,6 +44,16 @@ class LocalTourBooking extends Model
     ];
 
     public const FINISHED_STATUSES = ['completed', 'cancelled'];
+
+    /**
+     * The tasks that come with a document, and the kind it is filed as: each gets its own Upload button. The guests'
+     * IDs are not here: they are filed on the Documents card (asked for 2026-11-26).
+     */
+    public const TASK_UPLOADS = [
+        'agreement_secured' => 'signed_agreement',
+        'supplier_settled' => 'proof_of_payment',
+        'confirmation_received' => 'supplier_confirmation',
+    ];
 
     /** Details an approver signed off on: changing one sends the booking back to them. */
     public const APPROVED_DETAILS = ['tour', 'lead_guest_name', 'adults', 'children', 'travel_date', 'total_amount', 'transport'];
@@ -287,6 +299,23 @@ class LocalTourBooking extends Model
             'transport' => $this->usesAmegaTransport() && blank($this->driver) ? 'Assign an AMEGA driver.' : null,
             default => null,
         };
+    }
+
+    /** Why the quotation and the booking agreement cannot be printed yet, or null when they can. */
+    public function quotationBlocker(): ?string
+    {
+        return match (true) {
+            $this->status === 'cancelled' => 'This booking was cancelled.',
+            $this->travel_date === null => 'Enter the travel date before printing the quotation.',
+            (float) $this->total_amount <= 0 => 'Enter the amount quoted to the client before printing the quotation.',
+            default => null,
+        };
+    }
+
+    /** Whether the client's signed booking agreement is on file. */
+    public function hasSignedAgreement(): bool
+    {
+        return $this->documents()->where('kind', 'signed_agreement')->exists();
     }
 
     /** Why the AMEGA voucher cannot be released (or printed) yet, or null when it can. */

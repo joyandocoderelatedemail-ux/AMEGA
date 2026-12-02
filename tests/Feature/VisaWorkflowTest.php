@@ -672,8 +672,11 @@ test('the fee breakdown is loaded as per-person country prices', function () {
 
     expect($rates->keys()->all())->toBe([
         'Canada', 'USA', 'Korea', 'Japan', 'New Zealand', 'Schengen (Europe)',
-        'China', 'Dubai', 'United Kingdom', 'Australia',
+        'China', 'United Arab Emirates', 'United Kingdom', 'Australia',
     ]);
+    // The UAE is priced by visa duration: a 30-day and a 60-day row.
+    expect(VisaPricingTier::countryRates()->where('country', 'United Arab Emirates')->pluck('label')->all())
+        ->toBe(['Visit Visa — United Arab Emirates (30 days)', 'Visit Visa — United Arab Emirates (60 days)']);
 
     // Every selling price is the service fee plus the visa fee / expenses.
     $rates->each(fn ($rate) => expect((float) $rate->amount)->toBe((float) $rate->service_fee + (float) $rate->visa_fee));

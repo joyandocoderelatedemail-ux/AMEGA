@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\VisaFlow;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -62,6 +63,17 @@ class VisaPricingTier extends Model
             ->where('service_type', 'visit_visa')
             ->whereNotNull('country')
             ->orderBy('sort_order');
+    }
+
+    /**
+     * A destination's price for one visa duration (config/visa_flows.php), the row labelled "… (30 days)": null when
+     * the destination is not priced by duration or the row is not published.
+     */
+    public static function forDuration(?string $country, ?int $days): ?self
+    {
+        $label = VisaFlow::durationLabel($country, $days);
+
+        return $label ? static::countryRates()->where('country', $country)->where('label', 'like', "%({$label})")->first() : null;
     }
 
     public function scopeForService($query, string $serviceType)

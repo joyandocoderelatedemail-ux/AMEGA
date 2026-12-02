@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\InVisibleFolderScope;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
@@ -15,7 +16,19 @@ use Illuminate\Support\Carbon;
 class ImmigrationClientExtension extends Model
 {
     use HasFactory;
+    use HasPaymentPlan;
     use NeedsAdminApproval;
+
+    /** The cashier's total for the schedule: the row's estimated cost. */
+    public function paymentPlanTotal(): float
+    {
+        return (float) $this->estimated_cost;
+    }
+
+    public function paymentPlanBalance(): float
+    {
+        return $this->balance();
+    }
 
     protected $fillable = [
         'immigration_client_id',

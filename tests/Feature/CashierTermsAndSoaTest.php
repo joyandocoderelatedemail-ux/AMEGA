@@ -284,7 +284,8 @@ test('the Payment card has a Full payment / Terms selector above the payment for
 
     $html = $this->actingAs($cashier)->get(route('cashier.payments.show', $ticket))->getContent();
 
-    expect($html)->toContain("mode: 'terms'")->toContain('Switch to full payment');
+    // One dropdown for Full payment, Downpayment and Terms, now on Terms.
+    expect($html)->toContain("mode: 'terms'")->toContain('<option value="downpayment"')->toContain('Save payment type');
 });
 
 test('choosing Full payment takes the terms off', function () {

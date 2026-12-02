@@ -54,9 +54,9 @@
             <a href="{{ route('srrv.requests.print', $file) }}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300">
                 <i data-lucide="printer" class="w-4 h-4"></i><span>PRA Checklist</span>
             </a>
-            @if ($file->type === 'restamping')
+            @if (in_array($file->type, ['restamping', 'conversion', 'termination'], true))
                 <a href="{{ route('srrv.requests.request-form', $file) }}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300">
-                    <i data-lucide="file-pen-line" class="w-4 h-4"></i><span>Retiree Request Form</span>
+                    <i data-lucide="file-pen-line" class="w-4 h-4"></i><span>{{ ['conversion' => 'Investment Request Form', 'termination' => 'Cancellation Request Form'][$file->type] ?? 'Retiree Request Form' }}</span>
                 </a>
             @endif
             @unless ($file->isFinal())
@@ -126,6 +126,10 @@
                     <p><span class="text-dark/50">Visa:</span> {{ $file->detail('with_downgrading') ? "Downgrade to a Temporary Visitor's Visa (59 days); ECC needed per member" : 'Cancel (proof of departure needed)' }}</p>
                     <p><span class="text-dark/50">Members:</span> {{ $file->detail('members', 1) }}</p>
                     <p><span class="text-dark/50">Visa deposit:</span> {{ $file->detail('withdraw_deposit') ? 'Withdrawn to the principal\'s bank account' : 'Not withdrawn' }}</p>
+                    @if ($file->detail('withdraw_deposit') && $file->detail('bank_name'))
+                        <p><span class="text-dark/50">To:</span> {{ $file->detail('bank_name') }}, {{ $file->detail('bank_account_name') }}, account {{ $file->detail('bank_account_number') }}{{ $file->detail('bank_currency') ? ' ('.strtoupper($file->detail('bank_currency')).')' : '' }}</p>
+                    @endif
+                    <p><span class="text-dark/50">BI derogatory check:</span> {{ $file->detail('derogatory_hit') ? 'Not cleared: proof of clearance with the BI needed' : 'No hit recorded' }}</p>
                 @elseif ($file->type === 'restamping')
                     <p><span class="text-dark/50">New passport:</span> {{ $file->detail('new_passport_number') }}{{ $file->detail('new_passport_expiry') ? ', valid until '.\Illuminate\Support\Carbon::parse($file->detail('new_passport_expiry'))->format('M j, Y') : '' }}</p>
                     <p><span class="text-dark/50">Old passport:</span> {{ $file->detail('old_passport_number') ?: '—' }} ({{ \App\Models\SrrvServiceRequest::OLD_PASSPORT[$file->detail('old_passport', 'surrendered')] ?? '' }})</p>
@@ -135,34 +139,36 @@
                     @endif
                     <p><span class="text-dark/50">BI derogatory check:</span> {{ $file->detail('derogatory_hit') ? 'Not cleared: Certificate of Not the Same Person needed' : 'No hit recorded' }}</p>
                 @else
-                    <p><span class="text-dark/50">Property:</span> {{ $file->detail('property_address') }}</p>
-                    <p><span class="text-dark/50">Sublessor:</span> {{ $file->detail('sublessor_name') }}</p>
-                    <p><span class="text-dark/50">Sublease:</span> US$ {{ number_format((float) $file->detail('sublease_amount'), 2) }} for {{ $file->detail('sublease_years') }} years</p>
+                    @php $lease = $file->investmentType() === 'long_term_lease'; @endphp
+                    <p><span class="text-dark/50">Through:</span> {{ \App\Models\SrrvServiceRequest::INVESTMENT_TYPES[$file->investmentType()] }} ({{ \App\Models\SrrvServiceRequest::INVESTMENT_CHECKLISTS[$file->investmentType()] }})</p>
+                    <p><span class="text-dark/50">Property:</span> {{ collect([$file->detail('property_name'), $file->detail('property_address')])->filter()->implode(', ') }}</p>
+                    @if ($file->detail('title_no'))<p><span class="text-dark/50">Title no.:</span> {{ $file->detail('title_no') }}</p>@endif
+                    <p><span class="text-dark/50">{{ $lease ? 'Lessor' : 'Sublessor' }}:</span> {{ $lease ? $file->detail('lessor_name') : $file->detail('sublessor_name') }}</p>
+                    <p><span class="text-dark/50">{{ $lease ? 'Lease' : 'Sublease' }}:</span> US$ {{ number_format((float) $file->detail('sublease_amount'), 2) }} for {{ $file->detail('sublease_years') }} years</p>
+                    @if ($lease && $file->detail('old_scheme'))<p><span class="text-dark/50">SRRV scheme:</span> Old scheme (visitorial fee)</p>@endif
                     <p><span class="text-dark/50">SRRV issued:</span> {{ $file->detail('srrv_issued_on') ? \Illuminate\Support\Carbon::parse($file->detail('srrv_issued_on'))->format('M j, Y') : '—' }}</p>
                     <p><span class="text-dark/50">Ocular inspection:</span> {{ $file->detail('ocular_inspection_on') ? \Illuminate\Support\Carbon::parse($file->detail('ocular_inspection_on'))->format('M j, Y') : 'Not yet scheduled' }}</p>
                 @endif
             </div>
 
-            {{-- Termination and re-stamping fees --}}
+            {{-- Fees: termination and re-stamping at the PRA's rates; a conversion's as typed in --}}
             @if ($file->hasFees())
+                @php $conversion = $file->type === 'conversion'; @endphp
                 <div class="{{ $card }} space-y-3 text-xs">
                     <h2 class="font-heading text-sm font-extrabold text-dark">Fees</h2>
-                    <div class="flex justify-between"><span class="text-dark/60">PRA service fee</span><span>US$ {{ number_format((float) $file->paid_usd, 2) }} / {{ number_format((float) $file->fee_usd, 2) }}</span></div>
-                    <div class="flex justify-between"><span class="text-dark/60">Bureau of Immigration fee</span><span>₱{{ number_format((float) $file->paid_php, 2) }} / {{ number_format((float) $file->fee_php, 2) }}</span></div>
+                    @if (! $conversion || (float) $file->fee_usd > 0)
+                        <div class="flex justify-between"><span class="text-dark/60">{{ $conversion ? 'Visitorial fee (PRA)' : 'PRA service fee' }}</span><span>US$ {{ number_format((float) $file->paid_usd, 2) }} / {{ number_format((float) $file->fee_usd, 2) }}</span></div>
+                    @endif
+                    @if (! $conversion || (float) $file->fee_php > 0)
+                        <div class="flex justify-between"><span class="text-dark/60">{{ $conversion ? 'AMEGA service fee and other costs' : 'Bureau of Immigration fee' }}</span><span>₱{{ number_format((float) $file->paid_php, 2) }} / {{ number_format((float) $file->fee_php, 2) }}</span></div>
+                    @endif
+                    @if ($conversion && $file->detail('other_fees_note'))<p class="text-[10px] text-dark/50">Other costs: {{ $file->detail('other_fees_note') }}</p>@endif
                     @if ($file->isFullyPaid())
                         <p class="text-emerald-700 font-bold">Fully paid.</p>
                     @elseif (! $file->isFinal())
-                        <form method="POST" action="{{ route('srrv.requests.payment', $file) }}" class="space-y-2 pt-2 border-t border-gray-100">
-                            @csrf
-                            <div class="grid grid-cols-2 gap-2">
-                                <input type="number" step="0.01" min="0" name="paid_usd" placeholder="US$ received" class="w-full px-3 py-2 rounded-lg border border-gray-200 text-xs">
-                                <input type="number" step="0.01" min="0" name="paid_php" placeholder="₱ received" class="w-full px-3 py-2 rounded-lg border border-gray-200 text-xs">
-                            </div>
-                            @error('paid_usd')<p class="text-rose-600">{{ $message }}</p>@enderror
-                            @error('paid_php')<p class="text-rose-600">{{ $message }}</p>@enderror
-                            <button type="submit" class="w-full px-3 py-2 rounded-lg bg-primary text-white font-bold">Record payment</button>
-                        </form>
-                        <p class="text-[10px] text-dark/45">Paid at the PRA, or to Land Bank: Philippine Retirement Authority for (name / SRRV no.), US$ account 0054 0033 58 (SWIFT TLBPPHMMXXX) or peso account 0052 105463.</p>
+                        {{-- The cashier takes the payment once the admin has approved the request (Cashier > SRRV). --}}
+                        <p class="pt-2 border-t border-gray-100 text-[11px] text-amber-800 flex items-center gap-1.5"><i data-lucide="wallet" class="w-3.5 h-3.5 shrink-0"></i>
+                            {{ $file->isAwaitingApproval() ? 'Paid at the cashier once the admin approves this request.' : 'Paid at the cashier.' }}</p>
                     @endif
                 </div>
             @endif

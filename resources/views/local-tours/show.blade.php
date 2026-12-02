@@ -12,8 +12,6 @@
 @use('App\Support\LocalTours')
 @php
     $info = $booking->tourInfo();
-    $stages = array_keys(LocalTourBooking::STAGES);
-    $total = count($stages);
     $active = $booking->stageIndex();
     $cancelled = $booking->status === 'cancelled';
     $final = $booking->isFinal();
@@ -38,7 +36,7 @@
 @endphp
 
 @section('content')
-<div class="space-y-6" x-data="{ cancelling: false }">
+<div class="space-y-6" x-data="{ cancelling: false, step: {{ $active + 1 }} }">
     <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
         <div class="min-w-0">
             <a href="{{ route('local-tours.dashboard') }}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900">
@@ -52,6 +50,14 @@
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
+            @if ($booking->quotationBlocker() === null)
+                <a href="{{ route('local-tours.bookings.quotation', $booking) }}" target="_blank" rel="noopener" class="h-10 px-4 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2">
+                    <i data-lucide="file-text" class="w-4 h-4"></i> Quotation
+                </a>
+                <a href="{{ route('local-tours.bookings.agreement', $booking) }}" target="_blank" rel="noopener" class="h-10 px-4 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2">
+                    <i data-lucide="signature" class="w-4 h-4"></i> Agreement
+                </a>
+            @endif
             @if ($voucherBlocker === null)
                 <a href="{{ route('local-tours.bookings.voucher', $booking) }}" target="_blank" rel="noopener" class="h-10 px-4 rounded-lg bg-navy-700 hover:bg-navy-800 text-white text-sm font-semibold inline-flex items-center gap-2">
                     <i data-lucide="printer" class="w-4 h-4"></i> Print voucher
@@ -106,42 +112,8 @@
 
     <x-file-owner :file="$booking" type="local-tour" />
 
-    {{-- The same stepper as the ticketing wizard: one bar per step, olive for the current one. --}}
-    <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8">
-        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div class="min-w-0">
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
-                    <i data-lucide="{{ $info['icon'] }}" class="w-3.5 h-3.5"></i> {{ $booking->tourLabel() }}
-                </span>
-                <p class="mt-2 text-xl font-bold text-slate-900">
-                    @if ($cancelled)
-                        Cancelled
-                    @else
-                        Step {{ $active + 1 }} - {{ $booking->status_label }}
-                    @endif
-                </p>
-            </div>
-            @unless ($cancelled)
-                <div class="flex items-center gap-2 whitespace-nowrap">
-                    <span class="text-xs font-semibold text-slate-500">Step</span>
-                    <span class="w-8 h-8 rounded-full bg-primary text-white font-bold text-sm flex items-center justify-center">{{ $active + 1 }}</span>
-                    <span class="text-xs font-semibold text-slate-500">of {{ $total }}</span>
-                </div>
-            @endunless
-        </div>
-        <div class="grid gap-1.5" style="grid-template-columns: repeat({{ $total }}, minmax(0, 1fr))">
-            @foreach ($stages as $index => $key)
-                @php $isCurrent = ! $cancelled && $index === $active && $stage !== 'completed'; $isDone = ! $cancelled && ($index < $active || $stage === 'completed'); @endphp
-                <div class="flex flex-col gap-1.5" @if ($isCurrent) aria-current="step" @endif>
-                    <div class="h-2 rounded-full {{ $isCurrent ? 'bg-accent' : ($isDone ? 'bg-primary' : 'bg-gray-200') }}"></div>
-                    <span class="text-[9px] font-bold uppercase tracking-wider truncate hidden lg:block {{ $isCurrent ? 'text-slate-900' : ($isDone ? 'text-primary' : 'text-slate-400') }}">{{ LocalTourBooking::STAGES[$key] }}</span>
-                </div>
-            @endforeach
-        </div>
-        @if ($cancelled)
-            <p class="mt-3 text-sm font-semibold text-rose-700">This booking was cancelled and is off the pipeline.</p>
-        @endif
-    </div>
+    {{-- The desk's stepper: Step 0 is the Overview, then the booking's stages as Steps 1 to 7. --}}
+    @include('local-tours._stepper', ['pillIcon' => $info['icon'], 'pillText' => $booking->reference.' · '.$booking->tourLabel(), 'reached' => $active + 1, 'cancelled' => $cancelled])
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div class="lg:col-span-2 space-y-6">
@@ -167,10 +139,27 @@
                     <fieldset class="space-y-2" @disabled($locked)>
                         <legend class="sr-only">Tasks at this step</legend>
                         @foreach ($tasks as $key => $task)
-                            <label class="flex items-start gap-3 rounded-lg border border-slate-200 px-3 py-2.5 cursor-pointer hover:bg-slate-50">
-                                <input type="checkbox" name="tasks[]" value="{{ $key }}" @checked(in_array($key, old('tasks', $booking->checklist ?? []), true)) class="w-4 h-4 mt-0.5 rounded border-slate-300">
-                                <span class="text-sm text-slate-800">{{ $task }}</span>
-                            </label>
+                            @php $uploadKind = LocalTourBooking::TASK_UPLOADS[$key] ?? null; @endphp
+                            <div class="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5 hover:bg-slate-50">
+                                <label class="flex items-start gap-3 flex-1 min-w-[14rem] cursor-pointer">
+                                    <input type="checkbox" name="tasks[]" value="{{ $key }}" @checked(in_array($key, old('tasks', $booking->checklist ?? []), true)) class="w-4 h-4 mt-0.5 rounded border-slate-300">
+                                    <span class="text-sm text-slate-800">{{ $task }}</span>
+                                </label>
+                                @if ($uploadKind)
+                                    @php $filed = $booking->documents->where('kind', $uploadKind)->count(); @endphp
+                                    @if ($filed > 0)
+                                        <span class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>{{ $filed }} {{ $filed === 1 ? 'file' : 'files' }}</span>
+                                    @endif
+                                    @if ($canEdit && ! $cancelled)
+                                        {{-- Files straight onto the booking as this task's document (the form is outside this one). --}}
+                                        <label class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-navy-700 cursor-pointer hover:border-navy-600 focus-within:ring-2 focus-within:ring-navy-600">
+                                            <i data-lucide="upload" class="w-3.5 h-3.5"></i><span>{{ $filed > 0 ? 'Upload more' : 'Upload' }}</span>
+                                            <input type="file" name="files[]" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" form="task-upload-{{ $key }}" class="sr-only"
+                                                   aria-label="Upload {{ LocalTourDocument::KINDS[$uploadKind] }}" onchange="if (this.files.length) this.form.submit()">
+                                        </label>
+                                    @endif
+                                @endif
+                            </div>
                         @endforeach
                     </fieldset>
 
@@ -188,9 +177,17 @@
                         @if (! $booking->travel_date)
                             <p class="text-sm text-amber-800">No travel date yet. Add it under Edit details.</p>
                         @endif
+                    @elseif ($stage === 'quotation')
+                        @php $signed = $booking->documents->where('kind', 'signed_agreement'); @endphp
+                        <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5 text-sm text-slate-700 space-y-1">
+                            <p>Give the client the <a href="{{ route('local-tours.bookings.quotation', $booking) }}" target="_blank" rel="noopener" class="font-semibold text-navy-700 hover:underline">printed quotation</a>, then have them sign the <a href="{{ route('local-tours.bookings.agreement', $booking) }}" target="_blank" rel="noopener" class="font-semibold text-navy-700 hover:underline">booking agreement</a> and upload the signed copy with the Upload button beside the agreement task.</p>
+                            <p class="{{ $signed->isEmpty() ? 'text-amber-800 font-semibold' : 'text-emerald-700 font-semibold' }}">
+                                {{ $signed->isEmpty() ? 'No signed agreement uploaded yet.' : 'Signed agreement on file.' }}
+                            </p>
+                        </div>
                     @elseif ($stage === 'guest_details')
                         <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5 text-sm text-slate-700 space-y-1">
-                            <p>Fill in the guest details under <a href="{{ route('local-tours.bookings.edit', $booking) }}" class="font-semibold text-navy-700 hover:underline">Edit details</a>, and upload the guests' valid IDs under Documents.</p>
+                            <p>Fill in the guest details under <a href="{{ route('local-tours.bookings.edit', $booking) }}" class="font-semibold text-navy-700 hover:underline">Edit details</a>, and upload the guests' valid IDs with the Upload button beside the task.</p>
                             <p class="{{ $guestIds->isEmpty() ? 'text-amber-800 font-semibold' : 'text-emerald-700 font-semibold' }}">
                                 {{ $guestIds->isEmpty() ? 'No valid ID uploaded yet.' : $guestIds->count().' valid '.($guestIds->count() === 1 ? 'ID' : 'IDs').' on file.' }}
                             </p>
@@ -263,32 +260,15 @@
                 </form>
             @endif
 
-            <section class="{{ $card }} space-y-4" aria-labelledby="details-heading">
-                <h2 id="details-heading" class="text-base font-semibold text-slate-900">Guests and trip</h2>
-                <dl class="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4">
-                    <div><dt class="{{ $term }}">Lead guest</dt><dd class="text-sm text-slate-900">{{ $booking->lead_guest_name }}</dd></div>
-                    <div><dt class="{{ $term }}">Contact number</dt><dd class="text-sm text-slate-900">{{ $booking->contact_phone ?: '—' }}</dd></div>
-                    <div><dt class="{{ $term }}">Email</dt><dd class="text-sm text-slate-900 break-words">{{ $booking->contact_email ?: '—' }}</dd></div>
-                    <div><dt class="{{ $term }}">Guests</dt><dd class="text-sm text-slate-900">{{ $booking->guestsLabel() }}{{ $booking->children_ages ? ' (ages '.$booking->children_ages.')' : '' }}</dd></div>
-                    <div><dt class="{{ $term }}">Nationality</dt><dd class="text-sm text-slate-900">{{ $booking->nationality ?: '—' }}</dd></div>
-                    <div><dt class="{{ $term }}">Travel date</dt><dd class="text-sm text-slate-900">{{ $booking->travel_date?->format('D, M j, Y') ?? '—' }}</dd></div>
-                    <div><dt class="{{ $term }}">Pick-up</dt><dd class="text-sm text-slate-900">{{ collect([$booking->pickup_location, $booking->pickup_time ? \Illuminate\Support\Carbon::parse($booking->pickup_time)->format('g:i A') : null])->filter()->implode(' · ') ?: '—' }}</dd></div>
-                    <div><dt class="{{ $term }}">Drop-off</dt><dd class="text-sm text-slate-900">{{ $booking->dropoff_location ?: '—' }}</dd></div>
-                    <div><dt class="{{ $term }}">Transportation</dt><dd class="text-sm text-slate-900">{{ LocalTours::TRANSPORT[$booking->transport] ?? $booking->transport }}</dd></div>
-                    @if ($booking->driver)
-                        <div><dt class="{{ $term }}">Driver</dt><dd class="text-sm text-slate-900">{{ LocalTours::driverName($booking->driver) }} · {{ LocalTours::driverPhone($booking->driver) }}{{ $booking->vehicle ? ' · '.$booking->vehicle : '' }}</dd></div>
-                    @endif
-                    @if ($booking->attractions)
-                        <div class="col-span-2 sm:col-span-3"><dt class="{{ $term }}">Preferred attractions</dt><dd class="text-sm text-slate-900 whitespace-pre-line">{{ $booking->attractions }}</dd></div>
-                    @endif
-                    @if ($booking->special_requests)
-                        <div class="col-span-2 sm:col-span-3"><dt class="{{ $term }}">Special requests</dt><dd class="text-sm text-slate-900 whitespace-pre-line">{{ $booking->special_requests }}</dd></div>
-                    @endif
-                    @if ($booking->remarks)
-                        <div class="col-span-2 sm:col-span-3"><dt class="{{ $term }}">Remarks</dt><dd class="text-sm text-slate-900 whitespace-pre-line">{{ $booking->remarks }}</dd></div>
-                    @endif
-                </dl>
-            </section>
+            {{-- The forms the task rows' Upload buttons send (a form cannot sit inside the step's form). --}}
+            @if ($canEdit && ! $cancelled)
+                @foreach (array_intersect_key(LocalTourBooking::TASK_UPLOADS, $tasks) as $taskKey => $kind)
+                    <form id="task-upload-{{ $taskKey }}" method="POST" action="{{ route('local-tours.documents.store', $booking) }}" enctype="multipart/form-data" class="hidden">
+                        @csrf
+                        <input type="hidden" name="kind" value="{{ $kind }}">
+                    </form>
+                @endforeach
+            @endif
 
             <section class="{{ $card }} space-y-4" aria-labelledby="documents-heading">
                 <h2 id="documents-heading" class="text-base font-semibold text-slate-900">Documents</h2>
@@ -319,7 +299,8 @@
                         <div>
                             <label for="document-kind" class="{{ $label }}">Kind</label>
                             <select id="document-kind" name="kind" class="{{ $control }}">
-                                @foreach (LocalTourDocument::KINDS as $key => $name)
+                                {{-- Not the kinds this step's tasks upload beside themselves. --}}
+                                @foreach (array_diff_key(LocalTourDocument::KINDS, array_flip(array_intersect_key(LocalTourBooking::TASK_UPLOADS, $tasks))) as $key => $name)
                                     <option value="{{ $key }}">{{ $name }}</option>
                                 @endforeach
                             </select>

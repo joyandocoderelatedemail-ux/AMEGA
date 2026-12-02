@@ -45,13 +45,18 @@ class AdminDashboardController extends Controller
     {
         $range = DateRange::fromRequest($request);
 
-        // A website booking that became a ticket counts once, as the ticket.
-        $bookings = fn () => $range->apply(Booking::query()->notTicketed());
+        // A booking request sent from the website is an inquiry, not a booking: nothing is held or paid
+        // until the desk books it as a ticket, and from then on it counts once, as that ticket.
+        $websiteRequests = fn () => $range->apply(Booking::query()->notTicketed());
         $tickets = fn () => $range->apply(TicketBooking::query());
+        // Package tickets (a ready-made or customized package) and flight-only tickets.
+        $packageTickets = fn () => $tickets()->where('package_type', '!=', 'without_package');
 
         $stats = [
-            'total_bookings' => $bookings()->count(),
-            'total_inquiries' => $range->apply(Inquiry::query())->count(),
+            'total_bookings' => $tickets()->count(),
+            'package_bookings' => $packageTickets()->count(),
+            'website_requests' => $websiteRequests()->count(),
+            'total_inquiries' => $range->apply(Inquiry::query())->count() + $websiteRequests()->count(),
             'total_packages' => TravelPackage::count(),
             'total_destinations' => Destination::count(),
             'total_users' => User::count(),
@@ -59,33 +64,33 @@ class AdminDashboardController extends Controller
             'total_testimonials' => Testimonial::count(),
         ];
 
+        // Quotations (nothing booked yet) are left out of where the bookings stand and of the payments.
+        $payingTickets = fn () => $tickets()->where('is_quotation', false);
         $bookingStatusCounts = [
-            'confirmed' => $bookings()->where('status', 'confirmed')->count(),
-            'pending' => $bookings()->where('status', 'pending')->count(),
-            'completed' => $bookings()->where('status', 'completed')->count(),
-            'cancelled' => $bookings()->where('status', 'cancelled')->count(),
+            'pending' => $payingTickets()->where('status', TicketBooking::STATUS_PENDING)->count(),
+            'confirmed' => $payingTickets()->where('status', TicketBooking::STATUS_CONFIRMED)->count(),
+            'issued' => $payingTickets()->where('status', TicketBooking::STATUS_ISSUED)->count(),
+            'cancelled' => $payingTickets()->where('status', TicketBooking::STATUS_CANCELLED)->count(),
         ];
 
-        // Package bookings and ticket bookings together. A ticket that is partly paid counts as a deposit;
-        // quotations (nothing to pay yet) and cancelled tickets are left out.
-        $payingTickets = fn () => $tickets()->where('is_quotation', false)->where('status', '!=', TicketBooking::STATUS_CANCELLED);
+        // A ticket that is partly paid counts as a deposit; cancelled tickets owe nothing.
+        $owingTickets = fn () => $payingTickets()->where('status', '!=', TicketBooking::STATUS_CANCELLED);
         $paymentStatusCounts = [
-            'fully_paid' => $bookings()->where('payment_status', 'fully_paid')->count()
-                + $payingTickets()->where('payment_status', TicketBooking::PAYMENT_FULL)->count(),
-            'deposit_paid' => $bookings()->where('payment_status', 'deposit_paid')->count()
-                + $payingTickets()->where('payment_status', TicketBooking::PAYMENT_PARTIAL)->count(),
-            'unpaid' => $bookings()->where('payment_status', 'unpaid')->count()
-                + $payingTickets()->where('payment_status', TicketBooking::PAYMENT_UNPAID)->count(),
+            'fully_paid' => $owingTickets()->where('payment_status', TicketBooking::PAYMENT_FULL)->count(),
+            'deposit_paid' => $owingTickets()->where('payment_status', TicketBooking::PAYMENT_PARTIAL)->count(),
+            'unpaid' => $owingTickets()->where('payment_status', TicketBooking::PAYMENT_UNPAID)->count(),
         ];
 
-        $ticketBookingsCount = $tickets()->count();
-        $totalBookingsCount = $stats['total_bookings'] + $ticketBookingsCount;
-        $totalPassengers = (int) $bookings()->sum('number_of_passengers') + (int) $tickets()->sum('total_passengers');
+        $ticketBookingsCount = $stats['total_bookings'] - $stats['package_bookings'];
+        $totalBookingsCount = $stats['total_bookings'];
+        $totalPassengers = (int) $tickets()->sum('total_passengers');
 
-        // Share of all enquiries that turned into a booking.
-        $funnelTotal = $stats['total_bookings'] + $stats['total_inquiries'];
+        // Share of the inquiries (contact messages and website booking requests) that became a booking:
+        // the website requests the desk booked as tickets.
+        $converted = $range->apply(Booking::query()->whereNotNull('ticket_booking_id'))->count();
+        $funnelTotal = $stats['total_inquiries'] + $converted;
         $conversionRate = $funnelTotal > 0
-            ? round(($stats['total_bookings'] / $funnelTotal) * 100, 1)
+            ? round(($converted / $funnelTotal) * 100, 1)
             : 0.0;
 
         $avgPartySize = $totalBookingsCount > 0
@@ -94,7 +99,7 @@ class AdminDashboardController extends Controller
 
         [$trend, $trendLabel] = $this->trend($range);
 
-        $revenueTotal = (float) $bookings()->sum('amount_due') + (float) $tickets()->sum('total_amount');
+        $revenueTotal = (float) $tickets()->sum('total_amount');
 
         // The same figures for the period just before this one, for the change shown on each card.
         $comparison = $this->comparison($range, [
@@ -118,7 +123,7 @@ class AdminDashboardController extends Controller
             'revenue_total' => $revenueTotal,
         ];
 
-        $recentBookings = $range->apply(Booking::query())->with('travelPackage')->latest()->take(6)->get();
+        $recentBookings = $tickets()->latest()->take(6)->get();
 
         // One card per desk the viewer can open; agents see only their own files.
         $departments = $departmentReports->forUser($request->user(), $range);
@@ -159,10 +164,10 @@ class AdminDashboardController extends Controller
         $days = max(1, (int) ceil($seconds / 86400));
 
         $before = [
-            'bookings' => $previous->apply(Booking::query()->notTicketed())->count() + $previous->apply(TicketBooking::query())->count(),
-            'value' => (float) $previous->apply(Booking::query()->notTicketed())->sum('amount_due') + (float) $previous->apply(TicketBooking::query())->sum('total_amount'),
-            'passengers' => (int) $previous->apply(Booking::query()->notTicketed())->sum('number_of_passengers') + (int) $previous->apply(TicketBooking::query())->sum('total_passengers'),
-            'inquiries' => $previous->apply(Inquiry::query())->count(),
+            'bookings' => $previous->apply(TicketBooking::query())->count(),
+            'value' => (float) $previous->apply(TicketBooking::query())->sum('total_amount'),
+            'passengers' => (int) $previous->apply(TicketBooking::query())->sum('total_passengers'),
+            'inquiries' => $previous->apply(Inquiry::query())->count() + $previous->apply(Booking::query()->notTicketed())->count(),
         ];
 
         $changes = [];
@@ -213,12 +218,10 @@ class AdminDashboardController extends Controller
             ];
         }
 
-        $rows = Booking::notTicketed()->whereBetween('created_at', [$from, $to])
-            ->get(['created_at', 'number_of_passengers', 'amount_due'])
-            ->map(fn (Booking $b): array => ['packages', $b->created_at, (int) $b->number_of_passengers, (float) $b->amount_due])
-            ->concat(TicketBooking::whereBetween('created_at', [$from, $to])
-                ->get(['created_at', 'total_passengers', 'total_amount'])
-                ->map(fn (TicketBooking $t): array => ['tickets', $t->created_at, (int) $t->total_passengers, (float) $t->total_amount]));
+        // Desk bookings only (website requests are inquiries), split into package and flight-only tickets.
+        $rows = TicketBooking::whereBetween('created_at', [$from, $to])
+            ->get(['created_at', 'package_type', 'total_passengers', 'total_amount'])
+            ->map(fn (TicketBooking $t): array => [$t->package_type === 'without_package' ? 'tickets' : 'packages', $t->created_at, (int) $t->total_passengers, (float) $t->total_amount]);
 
         foreach ($rows as [$source, $createdAt, $pax, $revenue]) {
             $key = $bucketOf($createdAt);

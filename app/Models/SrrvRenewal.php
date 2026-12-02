@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasFormDetails;
+use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\OwnFilesScope;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
@@ -27,6 +28,13 @@ class SrrvRenewal extends Model
     }
 
     use HasFactory, HasFormDetails, NeedsAdminApproval;
+    use HasPaymentPlan;
+
+    /** The cashier's total for the schedule: the PRA fee and the service fee, less the discount. */
+    public function paymentPlanTotal(): float
+    {
+        return $this->totalDue();
+    }
 
     /** Renewal fee by visa class. */
     public const CLASS_FEES = [

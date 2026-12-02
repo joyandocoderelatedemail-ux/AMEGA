@@ -14,6 +14,7 @@ class LocalTourDocument extends Model
 {
     public const KINDS = [
         'guest_id' => "Guest's valid ID",
+        'signed_agreement' => 'Signed booking agreement',
         'supplier_confirmation' => 'Supplier confirmation or voucher',
         'proof_of_payment' => 'Proof of payment to the supplier',
         'other' => 'Other',

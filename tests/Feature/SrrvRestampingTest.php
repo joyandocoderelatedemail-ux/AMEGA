@@ -49,7 +49,11 @@ test('a re-stamping keeps what applies, charges US$10 + PHP 1,010 a member, and 
     $this->actingAs($admin)->post(route('admin.srrv-approvals.approve', ['request', $file->id]), ['admin_acknowledged' => 1]);
     $this->actingAs($officer)->post(route('srrv.requests.advance', $file))->assertSessionHas('error', fn ($m) => str_contains($m, 'fees must be fully paid'));
 
-    $this->actingAs($officer)->post(route('srrv.requests.payment', $file), ['paid_usd' => 20, 'paid_php' => 2020])->assertSessionHas('success');
+    // Paid at the cashier, each currency on its own.
+    foreach (['fee' => 20, 'service' => 2020] as $applyTo => $amount) {
+        $this->actingAs($admin)->post(route('cashier.srrv.requests.store', $file->id), ['apply_to' => $applyTo, 'amount' => $amount, 'method' => 'cash', 'cashier_acknowledged' => 1])
+            ->assertSessionHas('success');
+    }
     $this->actingAs($officer)->post(route('srrv.requests.advance', $file))->assertSessionHas('success');
     $this->actingAs($officer)->post(route('srrv.requests.advance', $file));
     expect($file->fresh()->status)->toBe('endorsed')->and($file->fresh()->submitted_at)->not->toBeNull();

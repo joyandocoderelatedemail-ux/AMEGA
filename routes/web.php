@@ -345,6 +345,9 @@ Route::middleware(['auth', 'visa'])->prefix('visa-assistance')->name('visa.')->g
 
     // Document checklist
     Route::post('/applications/{application}/documents', [VisaApplicationController::class, 'storeDocument'])->name('documents.store');
+    // The visa fee AMEGA pays (a flow with VisaFlow 'pays_visa_fee'): asked for, approved by an admin, then recorded.
+    Route::post('/applications/{application}/visa-payout', [VisaApplicationController::class, 'requestPayout'])->name('applications.visa-payout.request');
+    Route::post('/applications/{application}/visa-payout/paid', [VisaApplicationController::class, 'recordPayout'])->middleware('throttle:30,1')->name('applications.visa-payout.record');
     Route::get('/documents/{document}/download', [VisaApplicationController::class, 'downloadDocument'])->name('documents.download');
     Route::delete('/documents/{document}', [VisaApplicationController::class, 'destroyDocument'])->name('documents.destroy');
 });
@@ -420,7 +423,6 @@ Route::middleware(['auth', 'srrv'])->prefix('srrv')->name('srrv.')->group(functi
     Route::resource('requests', SrrvServiceRequestController::class)
         ->parameters(['requests' => 'serviceRequest'])->except(['index']);
     Route::post('/requests/{serviceRequest}/advance', [SrrvServiceRequestController::class, 'advance'])->name('requests.advance');
-    Route::post('/requests/{serviceRequest}/payment', [SrrvServiceRequestController::class, 'payment'])->name('requests.payment');
     Route::post('/requests/{serviceRequest}/cancel', [SrrvServiceRequestController::class, 'cancel'])->name('requests.cancel');
     Route::get('/requests/{serviceRequest}/print', [SrrvServiceRequestController::class, 'print'])->name('requests.print');
     // A re-stamping is filed on the Retiree Request Form, Restamping ticked.
@@ -685,6 +687,9 @@ Route::middleware(['auth', 'local_tours'])->prefix('local-tours')->name('local-t
     Route::post('/bookings/{booking}/advance', [LocalTourBookingController::class, 'advance'])->name('bookings.advance');
     Route::post('/bookings/{booking}/cancel', [LocalTourBookingController::class, 'cancel'])->name('bookings.cancel');
     Route::delete('/bookings/{booking}', [LocalTourBookingController::class, 'destroy'])->name('bookings.destroy');
+    // The quotation and the booking agreement for the client to sign, once there is a travel date and an amount quoted.
+    Route::get('/bookings/{booking}/quotation', [LocalTourBookingController::class, 'quotation'])->name('bookings.quotation');
+    Route::get('/bookings/{booking}/agreement', [LocalTourBookingController::class, 'agreement'])->name('bookings.agreement');
     // The AMEGA voucher: only once the booking is approved and paid in full.
     Route::get('/bookings/{booking}/voucher', [LocalTourBookingController::class, 'voucher'])->name('bookings.voucher');
     // Guest IDs, the supplier's confirmation and proof of payment, on the private disk.
@@ -737,6 +742,10 @@ Route::middleware(['auth', 'cashier'])->prefix('cashier')->name('cashier.')->gro
     Route::get('/srrv/renewals/{renewal}/soa', [CashierController::class, 'srrvRenewalSoa'])->whereNumber('renewal')->name('srrv.renewals.soa');
     Route::get('/srrv/{file}/soa', [CashierController::class, 'srrvSoa'])->whereNumber('file')->name('srrv.soa');
     Route::post('/srrv/renewals/{renewal}', [CashierController::class, 'srrvRenewalStore'])->whereNumber('renewal')->middleware('throttle:30,1')->name('srrv.renewals.store');
+    // SRRV terminations, re-stampings and conversions the admin approved: their fees in US dollars and pesos.
+    Route::get('/srrv/requests/{serviceRequest}', [CashierController::class, 'srrvRequestShow'])->whereNumber('serviceRequest')->name('srrv.requests.show');
+    Route::get('/srrv/requests/{serviceRequest}/soa', [CashierController::class, 'srrvRequestSoa'])->whereNumber('serviceRequest')->name('srrv.requests.soa');
+    Route::post('/srrv/requests/{serviceRequest}', [CashierController::class, 'srrvRequestStore'])->whereNumber('serviceRequest')->middleware('throttle:30,1')->name('srrv.requests.store');
     // Local tour bookings an approver approved: the cashier takes their payments.
     Route::get('/local-tours', [CashierController::class, 'localTours'])->name('local-tours.index');
     Route::get('/local-tours/{file}', [CashierController::class, 'localTourShow'])->whereNumber('file')->name('local-tours.show');
@@ -753,6 +762,8 @@ Route::middleware(['auth', 'cashier'])->prefix('cashier')->name('cashier.')->gro
     // Payment terms (how many payments, how many days apart) and the client's Statement of Account.
     Route::post('/payments/{ticket}/terms', [CashierController::class, 'setTerms'])->middleware('throttle:30,1')->name('payments.terms');
     Route::post('/payments/{ticket}/terms/clear', [CashierController::class, 'clearTerms'])->middleware('throttle:30,1')->name('payments.terms.clear');
+    // The payment type (full, downpayment or terms) on any other desk's file: visa, local-tour, srrv, srrv-renewal, srrv-request, extension, or case (with its kind).
+    Route::post('/payment-plan/{desk}/{id}/{kind?}', [CashierController::class, 'setPaymentPlan'])->whereNumber('id')->middleware('throttle:30,1')->name('payment-plan');
     Route::get('/payments/{ticket}/soa', [CashierController::class, 'soa'])->name('payments.soa');
     Route::get('/payments/{ticket}/receipts/{payment}', [CashierController::class, 'receipt'])->name('payments.receipt');
     // The actual receipt (a scan or photo): attached when the payment is recorded, or afterwards.

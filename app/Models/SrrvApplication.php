@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HasEditRequests;
 use App\Models\Concerns\HasFormDetails;
+use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\OwnFilesScope;
 use App\Support\CaseProgress;
@@ -31,6 +32,13 @@ class SrrvApplication extends Model
     }
 
     use HasEditRequests, HasFactory, HasFormDetails, NeedsAdminApproval;
+    use HasPaymentPlan;
+
+    /** The cashier's total for the schedule: the service fee. */
+    public function paymentPlanTotal(): float
+    {
+        return (float) $this->service_fee;
+    }
 
     /**
      * 'renewal_application' is the new SRRV application (the key predates the

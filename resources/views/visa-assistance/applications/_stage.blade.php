@@ -97,6 +97,25 @@
                     @endforeach
                 @endforeach
             </ul>
+            {{-- A flow that tracks where the documents stand (the UAE): Pending, Complete, On Hold, For Verification. --}}
+            @if ($application->flowRule('document_statuses'))
+                @php $docStatus = $application->documents_status ?? 'pending'; @endphp
+                <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="mt-3 mb-3 flex flex-wrap items-end gap-3 rounded-xl bg-gray-50 border border-gray-200 p-3">
+                    @csrf
+                    <input type="hidden" name="action" value="documents_status">
+                    <div>
+                        <label for="documents_status" class="{{ $label }}">Documents status</label>
+                        <select id="documents_status" name="documents_status" class="{{ $field }}">
+                            @foreach (\App\Models\VisaApplication::DOCUMENT_STATUSES as $key => $text)
+                                <option value="{{ $key }}" @selected($docStatus === $key)>{{ $text }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <button type="submit" class="{{ $button }}">Save status</button>
+                    <span class="px-2.5 py-1 rounded-full border text-[11px] font-bold {{ ['complete' => 'bg-emerald-50 border-emerald-200 text-emerald-700', 'for_verification' => 'bg-navy-50 border-navy-200 text-navy-700'][$docStatus] ?? 'bg-amber-50 border-amber-200 text-amber-800' }}">{{ \App\Models\VisaApplication::DOCUMENT_STATUSES[$docStatus] ?? 'Pending' }}</span>
+                    <p class="basis-full text-[11px] text-dark/50">The file moves on once the documents are Complete.</p>
+                </form>
+            @endif
             @if ($application->usesSteps())
                 @include('visa-assistance.applications._acknowledgment-step')
             @endif
@@ -428,6 +447,14 @@
             @break
 
         @case ('lodged')
+            {{-- A flow where AMEGA pays the visa fee (the UAE): asked, approved by an admin, paid, then submitted. --}}
+            @if ($application->usesSteps() && $application->flowRule('pays_visa_fee'))
+                @include('visa-assistance.applications._visa-payout')
+            @endif
+            @if ($application->usesSteps() && $application->flowRule('pays_visa_fee') && ! $application->visa_paid_out_at)
+                <p class="text-xs text-dark/60">The submission is recorded once the visa fee is paid.</p>
+                @break
+            @endif
             @if ($application->usesSteps())
                 <p class="text-xs text-dark/70 mb-3">The cashier collects the balance first: the file must be fully paid before submission. Then record the submission, the appointment schedule and the biometrics date{{ $application->needsAppearance() ? '' : ' (none needed for '.$application->destination_country.')' }}, and how long it should take.</p>
                 <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="space-y-3">

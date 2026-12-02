@@ -22,7 +22,7 @@
     $statusTone = [
         'pending'   => ['pill' => 'bg-amber-50 text-amber-700',     'bar' => 'bg-amber-500'],
         'confirmed' => ['pill' => 'bg-navy-50 text-navy-700',       'bar' => 'bg-navy-700'],
-        'completed' => ['pill' => 'bg-emerald-50 text-emerald-700', 'bar' => 'bg-emerald-500'],
+        'issued'    => ['pill' => 'bg-emerald-50 text-emerald-700', 'bar' => 'bg-emerald-500'],
         'cancelled' => ['pill' => 'bg-rose-50 text-rose-700',       'bar' => 'bg-rose-500'],
     ];
     $paymentTone = [
@@ -69,13 +69,16 @@
 
     $kpis = [
         ['key' => 'bookings', 'label' => 'Total Bookings', 'icon' => 'calendar-check', 'value' => number_format($analytics['total_bookings_all']), 'spark' => $spark('count'),
-            'note' => number_format($stats['total_bookings']).' '.Str::plural('package', $stats['total_bookings']).' · '.number_format($analytics['ticket_bookings_count']).' '.Str::plural('flight', $analytics['ticket_bookings_count'])],
+            'note' => number_format($stats['package_bookings']).' '.Str::plural('package', $stats['package_bookings']).' · '.number_format($analytics['ticket_bookings_count']).' '.Str::plural('flight', $analytics['ticket_bookings_count'])],
         ['key' => 'value', 'label' => 'Booked Value', 'icon' => 'wallet', 'value' => '₱'.number_format($analytics['revenue_total'], 0), 'spark' => $spark('revenue'),
             'note' => 'Packages and airline tickets'],
         ['key' => 'passengers', 'label' => 'Passengers', 'icon' => 'users', 'value' => number_format($analytics['total_passengers']), 'spark' => $spark('pax'),
             'note' => $analytics['avg_party_size'] > 0 ? $analytics['avg_party_size'].' per booking on average' : 'No bookings to average yet'],
         ['key' => 'inquiries', 'label' => 'Inquiries', 'icon' => 'inbox', 'value' => number_format($stats['total_inquiries']), 'spark' => [],
-            'note' => $stats['total_inquiries'] > 0 ? $analytics['conversion_rate'].'% became bookings' : 'No inquiries'.($range->isAllTime() ? ' received yet' : ' in this period')],
+            // Website booking requests are inquiries until the desk books them as a ticket.
+            'note' => $stats['total_inquiries'] > 0
+                ? ($stats['website_requests'] > 0 ? number_format($stats['website_requests']).' website '.Str::plural('request', $stats['website_requests']).' · ' : '').$analytics['conversion_rate'].'% became bookings'
+                : 'No inquiries'.($range->isAllTime() ? ' received yet' : ' in this period')],
     ];
 
     $statusTotal = array_sum($analytics['booking_statuses']);
@@ -227,9 +230,9 @@
                     <h2 id="pipeline-heading" class="{{ $title }}">Booking Pipeline</h2>
                     <p class="{{ $sub }}">
                         @if ($statusTotal > 0)
-                            Where {{ $range->isAllTime() ? 'all' : 'this period\'s' }} {{ number_format($statusTotal) }} package {{ Str::plural('booking', $statusTotal) }} stand
+                            Where {{ $range->isAllTime() ? 'all' : 'this period\'s' }} {{ number_format($statusTotal) }} {{ Str::plural('booking', $statusTotal) }} stand
                         @else
-                            Package bookings by status &middot; {{ $range->label() }}
+                            Bookings by status &middot; {{ $range->label() }}
                         @endif
                     </p>
                 </div>
@@ -237,7 +240,7 @@
 
             <div class="px-5 pb-5 pt-4 flex-1 flex flex-col gap-3.5">
                 @if ($statusTotal > 0)
-                    @foreach (['pending', 'confirmed', 'completed', 'cancelled'] as $status)
+                    @foreach (['pending', 'confirmed', 'issued', 'cancelled'] as $status)
                         @php $count = $analytics['booking_statuses'][$status]; @endphp
                         <div>
                             <div class="flex items-center text-xs mb-1.5">
@@ -252,7 +255,7 @@
                 @else
                     <div class="flex-1 flex flex-col items-center justify-center text-center gap-2 py-8 rounded-xl bg-slate-50 border border-dashed border-slate-200">
                         <i data-lucide="list-checks" class="w-7 h-7 text-slate-300"></i>
-                        <p class="text-sm font-semibold text-slate-500">No package bookings{{ $range->isAllTime() ? ' yet' : $inRange }}</p>
+                        <p class="text-sm font-semibold text-slate-500">No bookings{{ $range->isAllTime() ? ' yet' : $inRange }}</p>
                     </div>
                 @endif
 
@@ -378,9 +381,9 @@
             <div class="{{ $cardHead }} pb-4">
                 <div>
                     <h2 id="recent-bookings-heading" class="{{ $title }}">Recent Bookings</h2>
-                    <p class="{{ $sub }}">Latest {{ $recentBookings->count() }} of {{ number_format($stats['total_bookings']) }} package {{ Str::plural('booking', $stats['total_bookings']) }}</p>
+                    <p class="{{ $sub }}">Latest {{ $recentBookings->count() }} of {{ number_format($stats['total_bookings']) }} {{ Str::plural('booking', $stats['total_bookings']) }} &middot; website requests are counted as inquiries</p>
                 </div>
-                <a href="{{ route('admin.bookings.index') }}" class="{{ $link }}">All bookings <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
+                <a href="{{ route('ticketing.tickets.index') }}" class="{{ $link }}">All bookings <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
             </div>
 
             @if ($recentBookings->isNotEmpty())
@@ -389,7 +392,7 @@
                         <thead>
                             <tr class="bg-slate-50 border-y border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                                 <th scope="col" class="px-5 py-2.5 whitespace-nowrap">Client</th>
-                                <th scope="col" class="px-3 py-2.5 whitespace-nowrap hidden md:table-cell">Package</th>
+                                <th scope="col" class="px-3 py-2.5 whitespace-nowrap hidden md:table-cell">Package / route</th>
                                 <th scope="col" class="px-3 py-2.5 whitespace-nowrap hidden sm:table-cell">Travel date</th>
                                 <th scope="col" class="px-3 py-2.5 whitespace-nowrap">Status</th>
                                 <th scope="col" class="px-3 py-2.5 whitespace-nowrap hidden md:table-cell">Payment</th>
@@ -400,26 +403,31 @@
                             @foreach ($recentBookings as $booking)
                                 @php
                                     $tone = $statusTone[$booking->status] ?? ['pill' => 'bg-slate-100 text-slate-600'];
-                                    $payment = $paymentTone[$booking->payment_status] ?? null;
+                                    // Ticket payment statuses, in the dashboard's payment words.
+                                    $payment = $booking->is_quotation ? null : ($paymentTone[[
+                                        \App\Models\TicketBooking::PAYMENT_FULL => 'fully_paid',
+                                        \App\Models\TicketBooking::PAYMENT_PARTIAL => 'deposit_paid',
+                                        \App\Models\TicketBooking::PAYMENT_UNPAID => 'unpaid',
+                                    ][$booking->payment_status] ?? ''] ?? null);
                                 @endphp
                                 <tr class="hover:bg-slate-50/70 transition-colors">
                                     <td class="px-5 py-3">
                                         <div class="flex items-center gap-2.5 min-w-0">
-                                            <span class="w-8 h-8 rounded-full bg-navy-100 text-navy-700 text-[11px] font-bold flex items-center justify-center shrink-0">{{ $initials($booking->customer_name) }}</span>
+                                            <span class="w-8 h-8 rounded-full bg-navy-100 text-navy-700 text-[11px] font-bold flex items-center justify-center shrink-0">{{ $initials($booking->contact_name) }}</span>
                                             <div class="min-w-0">
-                                                <div class="text-sm font-semibold text-slate-900 truncate max-w-[180px]">{{ $booking->customer_name }}</div>
-                                                <div class="text-[11px] text-slate-500 whitespace-nowrap"><span class="font-mono">{{ $booking->booking_reference }}</span> &middot; {{ $booking->number_of_passengers }} pax</div>
+                                                <div class="text-sm font-semibold text-slate-900 truncate max-w-[180px]">{{ $booking->contact_name }}</div>
+                                                <div class="text-[11px] text-slate-500 whitespace-nowrap"><span class="font-mono">{{ $booking->booking_reference }}</span> &middot; {{ $booking->total_passengers }} pax</div>
                                             </div>
                                         </div>
                                     </td>
                                     <td class="px-3 py-3 hidden md:table-cell">
-                                        <span class="text-sm text-slate-600 truncate block max-w-[200px]">{{ $booking->travelPackage?->title ?? '—' }}</span>
+                                        <span class="text-sm text-slate-600 truncate block max-w-[200px]">{{ $booking->package_name ?: trim($booking->origin.' → '.$booking->destination, ' →') ?: '—' }}</span>
                                     </td>
                                     <td class="px-3 py-3 hidden sm:table-cell">
-                                        <span class="text-sm text-slate-600 tabular-nums whitespace-nowrap">{{ $booking->travel_date?->format('M j, Y') ?? '—' }}</span>
+                                        <span class="text-sm text-slate-600 tabular-nums whitespace-nowrap">{{ $booking->departure_date?->format('M j, Y') ?? '—' }}</span>
                                     </td>
                                     <td class="px-3 py-3">
-                                        <span class="{{ $pill }} capitalize {{ $tone['pill'] }}">{{ $booking->status }}</span>
+                                        <span class="{{ $pill }} capitalize {{ $tone['pill'] }}">{{ $booking->is_quotation ? 'Quotation' : $booking->status }}</span>
                                     </td>
                                     <td class="px-3 py-3 hidden md:table-cell">
                                         @if ($payment)
@@ -429,7 +437,7 @@
                                         @endif
                                     </td>
                                     <td class="px-5 py-3 text-right text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                                        {{ $booking->amount_due !== null ? '₱'.number_format((float) $booking->amount_due, 0) : '—' }}
+                                        {{ (float) $booking->total_amount > 0 ? '₱'.number_format((float) $booking->total_amount, 0) : '—' }}
                                     </td>
                                 </tr>
                             @endforeach

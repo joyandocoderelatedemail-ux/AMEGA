@@ -5,13 +5,15 @@ namespace App\Services;
 use App\Models\SrrvApplication;
 use App\Models\SrrvPayment;
 use App\Models\SrrvRenewal;
+use App\Models\SrrvServiceRequest;
 use App\Models\User;
 use App\Notifications\PaymentReceivedNotification;
 use DomainException;
 use Illuminate\Validation\Rule;
 
 /**
- * Records money received on a new SRRV application or an ID renewal: the cashier's job once an admin has approved the
+ * Records money received on a new SRRV application, an ID renewal or a service request (termination, re-stamping,
+ * conversion): the cashier's job once an admin has approved the
  * file (admins can record it too). One place for the rules, the payment row, the file's totals, the client's email and
  * the audit trail.
  */
@@ -41,8 +43,20 @@ class SrrvPaymentRecorder
     }
 
     /** Why a payment cannot be taken on this file now, or null. */
-    public static function blockedReason(SrrvApplication|SrrvRenewal $file): ?string
+    public static function blockedReason(SrrvApplication|SrrvRenewal|SrrvServiceRequest $file): ?string
     {
+        if ($file instanceof SrrvServiceRequest) {
+            return match (true) {
+                $file->status === 'cancelled' => 'Payment cannot be recorded against a cancelled request.',
+                $file->isAwaitingApproval() => 'This request is waiting for admin approval. Payment is taken once it is approved.',
+                $file->isReturned() => 'This request was returned to the agent. Payment is taken once it is corrected and approved.',
+                $file->approval_status === null => 'This request has not been sent to the admin yet. Payment is taken once it is approved.',
+                ! $file->hasFees() => 'This request has no fees entered, so payment cannot be recorded against it.',
+                $file->isFullyPaid() => 'This request is paid in full.',
+                default => null,
+            };
+        }
+
         $noFee = $file instanceof SrrvRenewal
             ? ($file->fee_amount <= 0 && $file->serviceDue() <= 0)
             : (float) $file->service_fee <= 0;
@@ -65,9 +79,49 @@ class SrrvPaymentRecorder
      *
      * @throws DomainException when the amount is more than the balance
      */
-    public function record(SrrvApplication|SrrvRenewal $file, array $validated, User $receivedBy): SrrvPayment
+    public function record(SrrvApplication|SrrvRenewal|SrrvServiceRequest $file, array $validated, User $receivedBy): SrrvPayment
     {
         $amount = round((float) $validated['amount'], 2);
+
+        // A service request owes US dollars (the PRA's fee) and pesos (the BI's, or AMEGA's): each paid on its own.
+        if ($file instanceof SrrvServiceRequest) {
+            $applyTo = $validated['apply_to'] ?? null;
+            if (! in_array($applyTo, ['fee', 'service'], true)) {
+                throw new DomainException('Choose whether this payment is for the '.$file->usdLabel().' (USD) or the '.$file->phpLabel().' (PHP).');
+            }
+
+            $isUsd = $applyTo === 'fee';
+            $balance = $isUsd ? $file->usdBalance() : $file->phpBalance();
+            $currency = $isUsd ? 'USD' : 'PHP';
+            $label = $isUsd ? $file->usdLabel() : $file->phpLabel();
+
+            if ($amount > $balance) {
+                throw new DomainException("The amount is more than the {$label} balance of {$currency} ".number_format($balance, 2).'.');
+            }
+
+            $payment = SrrvPayment::create([
+                'srrv_service_request_id' => $file->id,
+                'amount' => $amount,
+                'currency' => $currency,
+                'method' => $validated['method'],
+                'reference' => $validated['reference'] ?? null,
+                'note' => $validated['note'] ?? null,
+                'received_by' => $receivedBy->id,
+                'received_at' => now(),
+            ]);
+
+            $column = $isUsd ? 'paid_usd' : 'paid_php';
+            $file->forceFill([$column => round((float) $file->{$column} + $amount, 2)])->save();
+            $left = $isUsd ? $file->usdBalance() : $file->phpBalance();
+
+            ActivityLogger::log('Cashier', 'SRRV_PAYMENT', "Received {$currency} ".number_format($amount, 2)." by {$payment->methodLabel()}".($payment->reference ? " ({$payment->reference})" : '')." on {$file->reference} ({$label}); total paid ".number_format((float) $file->{$column}, 2));
+
+            ClientNotifier::send($file->retiree_email, $file->retiree_name, new PaymentReceivedNotification(
+                $file->typeLabel(), $file->reference, (string) $file->retiree_name, $currency, $amount, (float) $file->{$column}, $left,
+            ));
+
+            return $payment;
+        }
 
         if ($file instanceof SrrvRenewal) {
             $applyTo = $validated['apply_to'] ?? null;

@@ -22,7 +22,10 @@
 <body onload="window.print()">
 @php
     $received = $file->checklist ?? [];
-    $sections = collect($file->requirements())->groupBy(fn ($item) => $item[1], true);
+    $conversion = $file->type === 'conversion';
+    $lease = $conversion && $file->investmentType() === 'long_term_lease';
+    // A conversion prints its own route's checklist only, not the other route's lines.
+    $sections = collect($file->requirements())->filter(fn ($item) => ! $conversion || $item[2])->groupBy(fn ($item) => $item[1], true);
 @endphp
 <button class="print" onclick="window.print()">Print</button>
 
@@ -32,6 +35,9 @@
 @elseif ($file->type === 'restamping')
     <h1>CHECKLIST OF REQUIREMENTS FOR THE RE-STAMPING OF THE SPECIAL RESIDENT RETIREE'S VISA</h1>
     <div class="sub">Transfer of the SRRV sticker to the new passport &middot; PRA Citizen's Charter 2025, Servicing Division</div>
+@elseif ($lease)
+    <h1>CONVERSION/SUBSTITUTION OF INVESTMENT (LONG-TERM LEASE OF RESIDENTIAL HOUSE AND LOT, TOWNHOUSE OR CONDOMINIUM UNIT)</h1>
+    <div class="sub">Checklist of Requirements &middot; PRA-SD-FORM-0002 &middot; Issue No. 0003 &middot; February 2025</div>
 @else
     <h1>CONVERSION OF VISA DEPOSIT INTO AN ACTIVE INVESTMENT THRU SUBLEASE OF RESIDENTIAL PROPERTY</h1>
     <div class="sub">Checklist of Requirements &middot; PRA-SD-FORM-0010 &middot; Issue No. 0002 &middot; October 2022</div>
@@ -50,7 +56,7 @@
         <div><b>Old passport:</b> {{ $file->detail('old_passport_number') ?: '________________' }}</div>
         <div><b>Members:</b> {{ $file->detail('members', 1) }}</div>
     @else
-        <div><b>Sublease:</b> US$ {{ number_format((float) $file->detail('sublease_amount'), 2) }}, {{ $file->detail('sublease_years') }} years</div>
+        <div><b>{{ $lease ? 'Lease' : 'Sublease' }}:</b> US$ {{ number_format((float) $file->detail('sublease_amount'), 2) }}, {{ $file->detail('sublease_years') }} years</div>
         <div><b>Property:</b> {{ $file->detail('property_address') }}</div>
     @endif
 </div>
@@ -67,7 +73,7 @@
     </div>
 @endforeach
 
-@if ($file->hasFees())
+@if ($file->hasFees() && ! $conversion)
     <div class="box">
         <h2>BREAKDOWN OF FEES</h2>
         <div class="row"><span>PRA Service Fee: <b>US$ {{ number_format((float) $file->fee_usd, 2) }}</b> &nbsp;+&nbsp; Bureau of Immigration Fee: <b>₱{{ number_format((float) $file->fee_php, 2) }}</b> ({{ $file->detail('members', 1) }} member{{ $file->detail('members', 1) > 1 ? 's' : '' }})</span></div>

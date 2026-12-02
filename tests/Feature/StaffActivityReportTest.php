@@ -1,8 +1,6 @@
 <?php
 
-use App\Models\Booking;
 use App\Models\TicketBooking;
-use App\Models\TravelPackage;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Support\DateRange;
@@ -65,19 +63,14 @@ test('a date range reads presets and custom dates from the query string', functi
 
 test('the dashboard counts only what happened in the chosen range', function () {
     $admin = User::factory()->create(['role' => 'admin']);
-    $package = TravelPackage::create([
-        'title' => 'Boracay 4D3N', 'duration' => '4 Days', 'price' => '₱20,000', 'rating' => 5,
-        'image' => 'sample.jpg', 'description' => 'Test', 'category' => 'local',
-    ]);
-    // Recent Bookings lists only the range's bookings; the names tell the two apart. Both are
-    // marked read, so the notification bell (which lists unread bookings of any age) stays out of it.
+    // Recent Bookings lists only the range's (desk) bookings; the names tell the two apart.
     foreach (['Old booking' => now()->subYear(), 'New booking' => now()] as $name => $at) {
-        Booking::create([
-            'booking_reference' => 'AMG-'.strtoupper(substr(md5($name), 0, 8)), 'travel_package_id' => $package->id,
-            'customer_name' => $name, 'customer_email' => 'guest@example.com', 'customer_phone' => '09171234567',
-            'travel_date' => now()->addMonth()->toDateString(), 'number_of_passengers' => 1,
-            'amount_due' => 5000, 'status' => 'confirmed', 'payment_status' => 'fully_paid',
-        ])->forceFill(['created_at' => $at, 'updated_at' => $at, 'read_at' => $at])->saveQuietly();
+        TicketBooking::create([
+            'booking_reference' => 'TKT-DOM-'.strtoupper(substr(md5($name), 0, 8)), 'created_by' => $admin->id,
+            'travel_type' => 'domestic', 'trip_type' => 'one_way', 'origin' => 'Manila (MNL)', 'destination' => 'Boracay',
+            'departure_date' => now()->addMonth()->toDateString(), 'total_passengers' => 1, 'adults_count' => 1,
+            'contact_name' => $name, 'total_amount' => 5000,
+        ])->forceFill(['created_at' => $at, 'updated_at' => $at])->saveQuietly();
     }
 
     $this->actingAs($admin)->get(route('admin.dashboard'))

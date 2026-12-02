@@ -2,16 +2,27 @@
 
 @section('title', 'Payment '.$file->reference.' - Cashier - AMEGA')
 
-{{-- One SRRV application or ID renewal at the cashier: what is owed, the payment form, and the payments taken so far. --}}
+{{-- One SRRV application, ID renewal or service request at the cashier: what is owed, the payment form, and the payments
+     taken so far. A renewal and a service request each owe US dollars and pesos, paid separately ($isSplit). --}}
 @php
     $isRenewal = $file instanceof \App\Models\SrrvRenewal;
-    $currency = $file->currency ?: 'PHP';
-    $total = $isRenewal ? $file->totalDue() : (float) $file->service_fee;
-    $paid = (float) $file->amount_paid;
-    $balance = $file->outstandingBalance();
-    $feeBalance = $isRenewal ? $file->feeBalance() : 0;
-    $serviceBalance = $isRenewal ? $file->serviceBalance() : $balance;
+    $isRequest = $file instanceof \App\Models\SrrvServiceRequest;
+    $isSplit = $isRenewal || $isRequest;
+    $currency = $isRequest ? 'PHP' : ($file->currency ?: 'PHP');
+    $total = match (true) { $isRenewal => $file->totalDue(), $isRequest => (float) $file->fee_usd + (float) $file->fee_php, default => (float) $file->service_fee };
+    $paid = $isRequest ? (float) $file->paid_usd + (float) $file->paid_php : (float) $file->amount_paid;
+    $feeBalance = match (true) { $isRenewal => $file->feeBalance(), $isRequest => $file->usdBalance(), default => 0 };
+    $serviceBalance = match (true) { $isRenewal => $file->serviceBalance(), $isRequest => $file->phpBalance(), default => $file->outstandingBalance() };
+    $balance = $isSplit ? $feeBalance + $serviceBalance : $file->outstandingBalance();
     $serviceCurrency = $isRenewal ? ($file->service_currency ?: 'PHP') : $currency;
+    // The two dues of a split file: label, amount, paid.
+    $feeLine = $isRequest ? [$file->usdLabel(), (float) $file->fee_usd, (float) $file->paid_usd] : ['PRA fee', (float) $file->fee_amount, (float) $file->fee_paid];
+    $serviceLine = $isRequest ? [$file->phpLabel(), (float) $file->fee_php, (float) $file->paid_php] : ['Service fee', $isRenewal ? $file->serviceDue() : 0, $paid];
+    [$showRoute, $storeRoute, $soaRoute] = match (true) {
+        $isRequest => ['cashier.srrv.requests.show', 'cashier.srrv.requests.store', 'cashier.srrv.requests.soa'],
+        $isRenewal => ['cashier.srrv.renewals.show', 'cashier.srrv.renewals.store', 'cashier.srrv.renewals.soa'],
+        default => ['cashier.srrv.show', 'cashier.srrv.store', 'cashier.srrv.soa'],
+    };
     $control = 'w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-600 focus:border-navy-600';
 @endphp
 
@@ -24,13 +35,13 @@
         </a>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-2xl font-bold text-slate-900 font-mono">{{ $file->reference }}</h1>
-            <a href="{{ route($isRenewal ? 'cashier.srrv.renewals.soa' : 'cashier.srrv.soa', $file->id) }}" target="_blank" rel="noopener"
+            <a href="{{ route($soaRoute, $file->id) }}" target="_blank" rel="noopener"
                class="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-navy-700 text-white text-sm font-semibold hover:bg-navy-800">
                 <i class="fa-solid fa-file-invoice" aria-hidden="true"></i><span>Statement of Account</span>
             </a>
         </div>
         <p class="text-sm text-slate-500">
-            {{ $file->retiree_name }} · {{ ucfirst((string) $file->visa_class).($isRenewal ? ' ID Renewal' : ' SRRV') }}{{ ! $isRenewal && $file->pra_reference ? ' · '.$file->pra_reference : '' }}
+            {{ $file->retiree_name }} · {{ $isRequest ? $file->typeLabel() : ucfirst((string) $file->visa_class).($isRenewal ? ' ID Renewal' : ' SRRV') }}{{ ! $isSplit && $file->pra_reference ? ' · '.$file->pra_reference : '' }}
             · Agent: {{ $file->creator?->name ?? '—' }}
             @if ($file->approval_status === 'approved')
                 · Approved by {{ $file->reviewedBy?->name ?? 'an admin' }}{{ $file->reviewed_at ? ' on '.$file->reviewed_at->format('M j, Y') : '' }}
@@ -59,16 +70,16 @@
                 @endif
             </div>
 
-            @if ($isRenewal)
+            @if ($isSplit)
                 <dl class="grid grid-cols-3 gap-3">
-                    <div><dt class="text-xs font-semibold text-slate-500">PRA fee (USD)</dt><dd class="text-lg font-bold text-slate-900">USD {{ number_format((float) $file->fee_amount, 2) }}</dd></div>
-                    <div><dt class="text-xs font-semibold text-slate-500">Fee paid</dt><dd class="text-lg font-bold text-emerald-700">USD {{ number_format((float) $file->fee_paid, 2) }}</dd></div>
-                    <div><dt class="text-xs font-semibold text-slate-500">Fee balance</dt><dd class="text-lg font-bold {{ $feeBalance > 0 ? 'text-amber-700' : 'text-slate-400' }}">USD {{ number_format($feeBalance, 2) }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">{{ $feeLine[0] }} (USD)</dt><dd class="text-lg font-bold text-slate-900">USD {{ number_format($feeLine[1], 2) }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">Paid</dt><dd class="text-lg font-bold text-emerald-700">USD {{ number_format($feeLine[2], 2) }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">Balance</dt><dd class="text-lg font-bold {{ $feeBalance > 0 ? 'text-amber-700' : 'text-slate-400' }}">USD {{ number_format($feeBalance, 2) }}</dd></div>
                 </dl>
                 <dl class="grid grid-cols-3 gap-3">
-                    <div><dt class="text-xs font-semibold text-slate-500">Service fee ({{ $serviceCurrency }})</dt><dd class="text-lg font-bold text-slate-900">{{ $serviceCurrency }} {{ number_format($file->serviceDue(), 2) }}</dd></div>
-                    <div><dt class="text-xs font-semibold text-slate-500">Service paid</dt><dd class="text-lg font-bold text-emerald-700">{{ $serviceCurrency }} {{ number_format($paid, 2) }}</dd></div>
-                    <div><dt class="text-xs font-semibold text-slate-500">Service balance</dt><dd class="text-lg font-bold {{ $serviceBalance > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ $serviceCurrency }} {{ number_format($serviceBalance, 2) }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">{{ $serviceLine[0] }} ({{ $serviceCurrency }})</dt><dd class="text-lg font-bold text-slate-900">{{ $serviceCurrency }} {{ number_format($serviceLine[1], 2) }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">Paid</dt><dd class="text-lg font-bold text-emerald-700">{{ $serviceCurrency }} {{ number_format($serviceLine[2], 2) }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">Balance</dt><dd class="text-lg font-bold {{ $serviceBalance > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ $serviceCurrency }} {{ number_format($serviceBalance, 2) }}</dd></div>
                 </dl>
             @else
                 <dl class="grid grid-cols-3 gap-3">
@@ -76,6 +87,10 @@
                     <div><dt class="text-xs font-semibold text-slate-500">Paid</dt><dd class="text-lg font-bold text-emerald-700">{{ $currency }} {{ number_format($paid, 2) }}</dd></div>
                     <div><dt class="text-xs font-semibold text-slate-500">Balance</dt><dd class="text-lg font-bold {{ $balance > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ $currency }} {{ number_format($balance, 2) }}</dd></div>
                 </dl>
+            @endif
+
+            @if ($isRequest && $file->detail('other_fees_note'))
+                <p class="text-sm text-slate-600">Other costs: {{ $file->detail('other_fees_note') }}</p>
             @endif
 
             @if ($isRenewal)
@@ -89,20 +104,23 @@
                 </ul>
             @endif
 
+            {{-- Payment type: full, downpayment or terms; the same block on every cashier screen. --}}
+            @include('cashier._payment-plan', ['file' => $file, 'action' => route('cashier.payment-plan', [$isRequest ? 'srrv-request' : ($isRenewal ? 'srrv-renewal' : 'srrv'), $file->id]), 'canSet' => ! $blockedReason && $balance > 0, 'currency' => ($isSplit ? '' : $currency.' ')])
+
             @if ($blockedReason)
                 <p class="rounded-lg border px-3 py-2 text-sm {{ $balance <= 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800' }}">{{ $blockedReason }}</p>
             @else
-                <form method="POST" action="{{ route($isRenewal ? 'cashier.srrv.renewals.store' : 'cashier.srrv.store', $file->id) }}" class="space-y-3">
+                <form method="POST" action="{{ route($storeRoute, $file->id) }}" class="space-y-3">
                     @csrf
-                    @if ($isRenewal)
+                    @if ($isSplit)
                         <div>
                             <span class="block text-xs font-semibold text-slate-600 mb-1">Apply to *</span>
                             <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Apply payment to">
                                 <label class="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 has-checked:border-navy-600 has-checked:bg-navy-50 cursor-pointer">
-                                    <input type="radio" name="apply_to" value="fee" @checked(old('apply_to', $feeBalance > 0 ? 'fee' : 'service') === 'fee') class="accent-navy-700"> PRA fee (USD {{ number_format($feeBalance, 2) }} due)
+                                    <input type="radio" name="apply_to" value="fee" @checked(old('apply_to', $feeBalance > 0 ? 'fee' : 'service') === 'fee') class="accent-navy-700"> {{ $feeLine[0] }} (USD {{ number_format($feeBalance, 2) }} due)
                                 </label>
                                 <label class="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 has-checked:border-navy-600 has-checked:bg-navy-50 cursor-pointer">
-                                    <input type="radio" name="apply_to" value="service" @checked(old('apply_to') === 'service' || ($feeBalance <= 0 && $serviceBalance > 0)) class="accent-navy-700"> Service fee ({{ $serviceCurrency }} {{ number_format($serviceBalance, 2) }} due)
+                                    <input type="radio" name="apply_to" value="service" @checked(old('apply_to') === 'service' || ($feeBalance <= 0 && $serviceBalance > 0)) class="accent-navy-700"> {{ $serviceLine[0] }} ({{ $serviceCurrency }} {{ number_format($serviceBalance, 2) }} due)
                                 </label>
                             </div>
                             @error('apply_to') <p class="mt-1 text-xs font-semibold text-rose-600">{{ $message }}</p> @enderror
@@ -111,8 +129,8 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label for="amount" class="block text-xs font-semibold text-slate-600 mb-1">Amount received *</label>
-                            <input id="amount" type="number" step="0.01" min="0.01" max="{{ $isRenewal ? max($feeBalance, $serviceBalance) : $balance }}" name="amount" required value="{{ old('amount', number_format($isRenewal ? max($feeBalance, $serviceBalance) : $balance, 2, '.', '')) }}" class="{{ $control }}">
-                            <p class="mt-1 text-xs text-slate-500">@if ($isRenewal) A down payment, or the selected due: USD {{ number_format($feeBalance, 2) }} / {{ $serviceCurrency }} {{ number_format($serviceBalance, 2) }}.@else A down payment, or the balance of {{ $currency }} {{ number_format($balance, 2) }}.@endif</p>
+                            <input id="amount" type="number" step="0.01" min="0.01" max="{{ $isSplit ? max($feeBalance, $serviceBalance) : $balance }}" name="amount" required value="{{ old('amount', number_format($isSplit ? ($feeBalance > 0 ? $feeBalance : $serviceBalance) : $balance, 2, '.', '')) }}" class="{{ $control }}">
+                            <p class="mt-1 text-xs text-slate-500">@if ($isSplit) A down payment, or the selected due: USD {{ number_format($feeBalance, 2) }} / {{ $serviceCurrency }} {{ number_format($serviceBalance, 2) }}.@else A down payment, or the balance of {{ $currency }} {{ number_format($balance, 2) }}.@endif</p>
                         </div>
                         <div>
                             <label for="method" class="block text-xs font-semibold text-slate-600 mb-1">Method *</label>

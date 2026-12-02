@@ -29,6 +29,7 @@
     @foreach ([
         ['SRRV applications', $files, 'cashier.srrv.show', request('search') ? 'No SRRV applications match your search.' : ($paid ? 'No paid SRRV applications yet.' : 'No approved SRRV applications are waiting for payment.')],
         ['ID renewals', $renewals, 'cashier.srrv.renewals.show', request('search') ? 'No ID renewals match your search.' : ($paid ? 'No paid ID renewals yet.' : 'No approved ID renewals are waiting for payment.')],
+        ['SRRV service requests (termination, re-stamping, conversion)', $requests, 'cashier.srrv.requests.show', request('search') ? 'No service requests match your search.' : ($paid ? 'No paid service requests yet.' : 'No approved service requests are waiting for payment.')],
     ] as [$heading, $files, $showRoute, $emptyText])
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <h2 class="px-5 pt-4 pb-1 text-base font-semibold text-slate-900">{{ $heading }}</h2>
@@ -52,7 +53,8 @@
                         @foreach ($files as $file)
                             @php
                                 $isRenewal = $file instanceof \App\Models\SrrvRenewal;
-                                $owed = $isRenewal ? ($file->feeBalance() + $file->serviceBalance()) : $file->outstandingBalance();
+                                $isRequest = $file instanceof \App\Models\SrrvServiceRequest;
+                                $owed = match (true) { $isRenewal => $file->feeBalance() + $file->serviceBalance(), $isRequest => $file->usdBalance() + $file->phpBalance(), default => $file->outstandingBalance() };
                             @endphp
                             <tr class="hover:bg-slate-50">
                                 <td class="px-5 py-3">
@@ -61,17 +63,20 @@
                                 </td>
                                 <td class="px-5 py-3 text-slate-900">{{ $file->retiree_name }}</td>
                                 <td class="px-5 py-3">
-                                    <div class="text-slate-900">{{ ucfirst((string) $file->visa_class).($isRenewal ? ' ID Renewal' : ' SRRV') }}</div>
-                                    <div class="text-xs text-slate-500">{{ collect([$isRenewal ? null : $file->pra_reference, $file->status_label])->filter()->implode(' · ') }}</div>
+                                    <div class="text-slate-900">{{ $isRequest ? $file->typeLabel() : ucfirst((string) $file->visa_class).($isRenewal ? ' ID Renewal' : ' SRRV') }}</div>
+                                    <div class="text-xs text-slate-500">{{ collect([$isRenewal || $isRequest ? null : $file->pra_reference, $file->status_label])->filter()->implode(' · ') }}</div>
                                 </td>
-                                @if ($isRenewal)
+                                @if ($isRequest)
+                                    <td class="px-5 py-3 text-right text-slate-900 whitespace-nowrap">USD {{ number_format((float) $file->fee_usd, 2) }} + PHP {{ number_format((float) $file->fee_php, 2) }}</td>
+                                    <td class="px-5 py-3 text-right text-emerald-700 whitespace-nowrap">USD {{ number_format((float) $file->paid_usd, 2) }} + PHP {{ number_format((float) $file->paid_php, 2) }}</td>
+                                @elseif ($isRenewal)
                                     <td class="px-5 py-3 text-right text-slate-900 whitespace-nowrap">USD {{ number_format((float) $file->fee_amount, 2) }} + {{ $file->service_currency ?: 'PHP' }} {{ number_format($file->serviceDue(), 2) }}</td>
                                     <td class="px-5 py-3 text-right text-emerald-700 whitespace-nowrap">USD {{ number_format((float) $file->fee_paid, 2) }} + {{ $file->service_currency ?: 'PHP' }} {{ number_format((float) $file->amount_paid, 2) }}</td>
                                 @else
                                     <td class="px-5 py-3 text-right text-slate-900 whitespace-nowrap">{{ $money($file, $file->service_fee) }}</td>
                                     <td class="px-5 py-3 text-right text-emerald-700 whitespace-nowrap">{{ $money($file, $file->amount_paid) }}</td>
                                 @endif
-                                <td class="px-5 py-3 text-right font-semibold whitespace-nowrap {{ $owed > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ $money($file, $owed) }}</td>
+                                <td class="px-5 py-3 text-right font-semibold whitespace-nowrap {{ $owed > 0 ? 'text-amber-700' : 'text-slate-400' }}">{{ $isRequest ? 'USD '.number_format($file->usdBalance(), 2).' + PHP '.number_format($file->phpBalance(), 2) : $money($file, $owed) }}</td>
                                 <td class="px-5 py-3 text-right">
                                     <a href="{{ route($showRoute, $file->id) }}"
                                        class="inline-flex items-center gap-2 h-9 px-3 rounded-lg {{ $owed > 0 ? 'bg-navy-700 text-white hover:bg-navy-800' : 'border border-slate-300 text-slate-700 hover:bg-slate-50' }} text-sm font-semibold whitespace-nowrap">

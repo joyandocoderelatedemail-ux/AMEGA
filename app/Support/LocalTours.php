@@ -158,6 +158,25 @@ class LocalTours
 
     public const DRIVER_IMPORTANT = 'Do not promise transportation until the driver and vehicle have confirmed availability. Confirm whether fuel, toll fees, parking, waiting time and overtime are included in the transportation quotation.';
 
+    /** How long a printed quotation holds, in days. */
+    public const QUOTATION_VALID_DAYS = 7;
+
+    /**
+     * The terms of the Local Tour Booking Agreement the client signs at Quotation & Agreement: heading => text.
+     * A standard draft for AMEGA to review; change the wording here, in one place.
+     */
+    public const AGREEMENT_TERMS = [
+        'Booking confirmation' => 'The booking is confirmed only once the tour operator has confirmed it in writing and AMEGA has released the booking voucher. AMEGA acts as the booking agent of the client; the tour, resort, ferry or guide services are provided by the operator named in this agreement.',
+        'Payment' => 'The total amount stated is payable in full to AMEGA\'s cashier, against an official receipt, before the booking voucher is released and in any case before the travel date. AMEGA does not accept payment through any person or account other than its cashier.',
+        'Guest details and identification' => 'The client confirms that the names, number of guests and other details given are complete and correct, and that every guest will bring a valid ID on the day of the tour. AMEGA is not liable for refused entry, boarding or service caused by incorrect details or missing IDs.',
+        'Changes' => 'A change of travel date, number of guests or arrangements must be requested from AMEGA and is subject to the operator\'s availability; it may change the price. AMEGA will inform the client at once of any change made by the operator.',
+        'Cancellation and refunds' => 'A cancellation must be made in writing to AMEGA. Refunds follow the operator\'s cancellation policy, less any amount already paid to the operator and AMEGA\'s service charges. A guest who does not show up on the travel date is not entitled to a refund.',
+        'Weather and events beyond control' => 'The operator may cancel or reschedule a tour for weather, sea conditions, safety or government orders. AMEGA will help rebook the tour or arrange a refund under the operator\'s policy, but is not liable for losses caused by events beyond its control.',
+        'Transportation' => 'Transportation is as stated in this agreement. Where it is not included, any fuel, toll, parking, waiting time or overtime charges were explained to the client and are for the client\'s account.',
+        'Conduct and personal belongings' => 'Guests follow the operator\'s rules and safety instructions and are responsible for their own conduct and personal belongings. AMEGA\'s liability is limited to the amount the client paid to AMEGA for this booking.',
+        'Data privacy' => 'The client consents to AMEGA sharing the guests\' details with the operator, the tour guide and the driver for this booking only, in accordance with the Data Privacy Act of 2012.',
+    ];
+
     /** The procedure's closing reminders. */
     public const REMINDERS = [
         'Never confirm a booking to the client without supplier confirmation.',

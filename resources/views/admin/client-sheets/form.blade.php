@@ -548,6 +548,17 @@
                       x-text="status === 'expired' ? 'Expired: express with penalties' : (status === 'express' ? 'Under 8 days left: express' : 'Regular processing')"></span>
             </div>
             <div class="text-xs">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Processing</span>
+                <div class="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
+                    {{-- Auto follows the visa status; an expired visa can only go express --}}
+                    <template x-for="option in ['auto', 'regular', 'express']" :key="option">
+                        <button type="button" @click="processing = option" :disabled="option === 'regular' && status === 'expired'"
+                                class="px-3 py-1 rounded-md text-[11px] font-bold capitalize transition-colors"
+                                :class="[processing === option ? 'bg-primary text-white' : 'text-dark/60 hover:text-dark', option === 'regular' && status === 'expired' ? 'opacity-40 cursor-not-allowed' : '']" x-text="option"></button>
+                    </template>
+                </div>
+            </div>
+            <div class="text-xs">
                 <span class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Payment</span>
                 <div class="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
                     <template x-for="option in ['cash', 'card']" :key="option">
@@ -573,7 +584,7 @@
                 </span>
             </div>
             <p class="text-[11px] text-dark/50 w-full">
-                A new row fills its Estimated Cost and Details from the price list once you enter its date, and gets the next SOA / OR # (SOA-YYYY-0001) when it is saved. It assumes the standard rate (valid ACR I-Card, no I-Card add-on); type over it whenever the client's transaction is different. A.R. Balance (cost less paid) and Total Amount (paid less refund) work themselves out.
+                A new row fills its Estimated Cost and Details from the price list once you enter its date, and gets the next SOA / OR # (SOA-YYYY-0001) when it is saved. Processing on Auto follows the visa status; pick Express when the client asks for it on a valid visa. It assumes the standard rate (valid ACR I-Card, no I-Card add-on); type over it whenever the client's transaction is different. A.R. Balance (cost less paid) and Total Amount (paid less refund) work themselves out.
             </p>
         </div>
 
@@ -707,6 +718,7 @@
                 rates: config.rates,
                 rows: config.rows,
                 payment: 'cash',
+                processing: 'auto',
                 duration: '2 months',
                 expiry: '',
                 expired: false,
@@ -723,7 +735,7 @@
                     expiredInput?.addEventListener('change', read);
 
                     // A change to what the price depends on re-prices the rows still on the suggestion.
-                    this.$watch(() => [this.status, this.payment, this.duration], () => this.refresh());
+                    this.$watch(() => [this.status, this.payment, this.duration, this.processing], () => this.refresh());
                 },
 
                 get status() {
@@ -735,7 +747,9 @@
 
                 rate(n) {
                     const expired = this.status === 'expired';
-                    const process = this.status === 'regular' ? 'regular' : 'express';
+                    // Staff may choose express on a valid visa (or regular when under 8 days); expired stays express.
+                    const process = expired ? 'express'
+                        : (this.processing === 'auto' ? (this.status === 'regular' ? 'regular' : 'express') : this.processing);
                     const matches = this.rates.filter((rate) => rate.extension === ordinal(n) + ' Extension'
                         && rate.payment === this.payment
                         && rate.process === process

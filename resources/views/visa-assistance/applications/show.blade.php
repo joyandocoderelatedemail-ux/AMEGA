@@ -382,6 +382,18 @@
                         <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Purpose</dt>
                         <dd class="text-xs font-semibold text-dark mt-0.5">{{ ucfirst((string) $application->purpose) ?: '—' }}</dd>
                     </div>
+                    @if ($application->visa_duration_days)
+                        <div>
+                            <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Visa Duration</dt>
+                            <dd class="text-xs font-semibold text-dark mt-0.5">{{ $application->visa_duration_days }} days</dd>
+                        </div>
+                    @endif
+                    @if ($application->has_inviter !== null)
+                        <div>
+                            <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Inviter</dt>
+                            <dd class="text-xs font-semibold text-dark mt-0.5">{{ $application->has_inviter ? 'Yes, the client has an inviter' : 'No inviter' }}</dd>
+                        </div>
+                    @endif
                     <div>
                         <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Processing</dt>
                         <dd class="text-xs font-semibold text-dark mt-0.5 capitalize">{{ $application->processing_speed }}</dd>

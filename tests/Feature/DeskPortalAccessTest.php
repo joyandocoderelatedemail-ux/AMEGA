@@ -253,10 +253,10 @@ test('only confirmed fees are published', function () {
     $this->seed(VisaPricingSeeder::class);
     $this->seed(SrrvPricingSeeder::class);
 
-    // The rush surcharge, the fee breakdown's ten countries and the e-Visa
-    // starting price are confirmed; passporting is not priced yet.
+    // The rush surcharge, the fee breakdown's ten countries (the UAE as a 30-day and a 60-day price) and the
+    // e-Visa starting price are confirmed; passporting is not priced yet.
     $publishedVisa = VisaPricingTier::published()->get();
-    expect($publishedVisa)->toHaveCount(13);
+    expect($publishedVisa)->toHaveCount(14);
     expect((float) $publishedVisa->firstWhere('label', 'Visit Visa — Rush')->amount)->toBe(5000.0);
     expect($publishedVisa->where('service_type', 'passporting'))->toBeEmpty();
 
