@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Models\VisaApplication;
 use App\Models\VisaPricingTier;
+use App\Support\AdminNotifications;
 use App\Support\DocumentStorage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
@@ -112,8 +113,11 @@ test('the client pays after the first approval; AMEGA pays the visa fee after a 
         ->assertSessionHas('error');
 
     $this->actingAs($admin)->get(route('admin.visa-approvals.index'))->assertOk()->assertSee('Visa fee payment')->assertSee('Pay the visa fee of PHP 6,500.00');
+    // It counts on the admin's Visa Approvals badge and bell, as a file waiting for approval does.
+    expect(AdminNotifications::for($admin)['visa_approvals'])->toBe(1);
     $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['payout', $file->id]))->assertSessionHasErrors('admin_acknowledged');
     $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['payout', $file->id]), ['admin_acknowledged' => 1])->assertSessionHas('success');
+    expect(AdminNotifications::for($admin)['visa_approvals'])->toBe(0);
 
     // AMEGA pays it and files the receipt; then the submission is recorded and the file goes on to the result.
     $this->actingAs($agent)->post(route('visa.applications.visa-payout.record', $file), ['visa_paid_out_at' => today()->toDateString(), 'visa_payout_reference' => 'UAE-778'])

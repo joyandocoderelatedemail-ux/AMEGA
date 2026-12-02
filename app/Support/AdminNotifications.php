@@ -98,6 +98,12 @@ class AdminNotifications
                     ->where(fn ($q) => $q->whereNull('edit_requested_by')->orWhere('edit_requested_by', '!=', $user->id));
                 $counts[$key] += (clone $edits)->count();
                 $lastSent = collect([$lastSent, (clone $edits)->max('edit_requested_at')])->filter()->max();
+
+                // A visa fee AMEGA pays out waits on the approvers too (not the ones the approver asked themselves).
+                $payouts = VisaApplication::withoutGlobalScopes()->where('visa_payout_status', 'requested')
+                    ->where(fn ($q) => $q->whereNull('visa_payout_requested_by')->orWhere('visa_payout_requested_by', '!=', $user->id));
+                $counts[$key] += (clone $payouts)->count();
+                $lastSent = collect([$lastSent, (clone $payouts)->max('visa_payout_requested_at')])->filter()->max();
             }
 
             if ($counts[$key] > 0) {
