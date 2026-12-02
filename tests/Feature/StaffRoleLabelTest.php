@@ -13,7 +13,7 @@ test('each role chosen on New Staff is the one shown for the account', function 
     foreach (StaffRole::orderBy('id')->get() as $i => $role) {
         $this->actingAs($admin)->post(route('admin.agents.store'), [
             'first_name' => 'Staff', 'last_name' => 'Number'.$i, 'email_name' => 'staff'.$i, 'phone' => '0917000000'.$i,
-            'password' => 'secret123', 'access_role' => 'role:'.$role->id,
+            'password' => 'secret123', 'password_confirmation' => 'secret123', 'access_role' => 'role:'.$role->id,
         ])->assertRedirect(route('admin.agents.index'))
             ->assertSessionHas('success', "{$role->name} account created successfully!");
 

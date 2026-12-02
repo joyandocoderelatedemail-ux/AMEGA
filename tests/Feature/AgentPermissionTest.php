@@ -84,7 +84,7 @@ test('a staff account that cannot be saved says why on the form', function () {
     $this->actingAs($admin)->from(route('admin.agents.create'))
         ->post(route('admin.agents.store'), [
             'first_name' => 'Ana', 'last_name' => 'Cruz', 'email' => 'taken@example.com',
-            'phone' => '0917 000 1111', 'password' => 'abc',
+            'phone' => '0917 000 1111', 'password' => 'abc', 'password_confirmation' => 'abc',
         ])->assertRedirect(route('admin.agents.create'));
 
     $this->actingAs($admin)->get(route('admin.agents.create'))
@@ -99,7 +99,7 @@ test('an administrator account can be created straight from the staff form', fun
 
     $this->actingAs($admin)->post(route('admin.agents.store'), [
         'role' => 'admin', 'first_name' => 'Ana', 'last_name' => 'Cruz', 'email' => 'ana.admin@example.com',
-        'phone' => '0917 000 1111', 'password' => 'secret12', 'allowed_pages' => ['bookings'],
+        'phone' => '0917 000 1111', 'password' => 'secret12', 'password_confirmation' => 'secret12', 'allowed_pages' => ['bookings'],
     ])->assertSessionHasNoErrors()->assertRedirect(route('admin.agents.index'));
 
     $created = User::where('email', 'ana.admin@example.com')->firstOrFail();
@@ -114,7 +114,7 @@ test('each staff role can be chosen when creating, and a travel agent stays the 
     foreach (['ticketing', 'visa_assistance', 'srrv'] as $i => $role) {
         $this->actingAs($admin)->post(route('admin.agents.store'), [
             'role' => $role, 'first_name' => 'Staff', 'last_name' => "N{$i}", 'email' => "{$role}@example.com",
-            'phone' => "0917 000 10{$i}0", 'password' => 'secret12',
+            'phone' => "0917 000 10{$i}0", 'password' => 'secret12', 'password_confirmation' => 'secret12',
         ])->assertSessionHasNoErrors();
 
         expect(User::where('email', "{$role}@example.com")->value('role'))->toBe($role);
@@ -122,7 +122,7 @@ test('each staff role can be chosen when creating, and a travel agent stays the 
 
     $this->actingAs($admin)->post(route('admin.agents.store'), [
         'first_name' => 'Def', 'last_name' => 'Ault', 'email' => 'default@example.com',
-        'phone' => '0917 000 2222', 'password' => 'secret12', 'allowed_pages' => ['bookings'],
+        'phone' => '0917 000 2222', 'password' => 'secret12', 'password_confirmation' => 'secret12', 'allowed_pages' => ['bookings'],
     ])->assertSessionHasNoErrors();
 
     $agent = User::where('email', 'default@example.com')->firstOrFail();
@@ -136,7 +136,7 @@ test('the staff form cannot be used to create a client account', function () {
 
     $this->actingAs($admin)->post(route('admin.agents.store'), [
         'role' => 'client', 'first_name' => 'Not', 'last_name' => 'Staff', 'email' => 'notstaff@example.com',
-        'phone' => '0917 000 3333', 'password' => 'secret12',
+        'phone' => '0917 000 3333', 'password' => 'secret12', 'password_confirmation' => 'secret12',
     ])->assertSessionHasErrors('role');
 
     expect(User::where('email', 'notstaff@example.com')->exists())->toBeFalse();
@@ -167,7 +167,7 @@ test('an Immigration Agent can be chosen when registering staff, and works the i
 
     $this->actingAs($admin)->post(route('admin.agents.store'), [
         'role' => 'immigration_agent', 'first_name' => 'Ira', 'last_name' => 'Mendoza', 'email' => 'ira.immigration@example.com',
-        'phone' => '0917 000 3333', 'password' => 'secret12', 'allowed_pages' => ['bookings', 'users'],
+        'phone' => '0917 000 3333', 'password' => 'secret12', 'password_confirmation' => 'secret12', 'allowed_pages' => ['bookings', 'users'],
     ])->assertSessionHasNoErrors()->assertRedirect(route('admin.agents.index'))
         ->assertSessionHas('success', 'Immigration Agent account created successfully!');
 
@@ -186,14 +186,14 @@ test('an Immigration Agent can be chosen when registering staff, and works the i
 
     // A plain Travel Agent is still the default, and a made-up role is refused.
     $this->actingAs($admin)->post(route('admin.agents.store'), [
-        'role' => 'wizard', 'first_name' => 'No', 'last_name' => 'Role', 'email' => 'norole@example.com', 'phone' => '0917 000 4444', 'password' => 'secret12',
+        'role' => 'wizard', 'first_name' => 'No', 'last_name' => 'Role', 'email' => 'norole@example.com', 'phone' => '0917 000 4444', 'password' => 'secret12', 'password_confirmation' => 'secret12',
     ])->assertSessionHasErrors('role');
 });
 
 test('the staff form takes only the name and adds @amegatravel.com to the login email', function () {
     $admin = User::factory()->create(['role' => 'admin']);
     $staff = fn (array $extra) => $this->actingAs($admin)->post(route('admin.agents.store'), $extra + [
-        'role' => 'agent', 'first_name' => 'Test', 'last_name' => 'Agent', 'phone' => '0917 000 5555', 'password' => 'secret12',
+        'role' => 'agent', 'first_name' => 'Test', 'last_name' => 'Agent', 'phone' => '0917 000 5555', 'password' => 'secret12', 'password_confirmation' => 'secret12',
     ]);
 
     $this->actingAs($admin)->get(route('admin.agents.create'))->assertOk()
@@ -211,4 +211,18 @@ test('the staff form takes only the name and adds @amegatravel.com to the login 
     $staff(['email_name' => 'TEST', 'phone' => '0917 000 5557'])->assertSessionHasErrors('email');
     $staff(['email_name' => 'two words', 'phone' => '0917 000 5558'])->assertSessionHasErrors('email_name');
     expect(User::where('email', 'like', '%@amegatravel.com')->count())->toBe(2);
+});
+
+test('creating a staff account needs the password typed twice, the same both times', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $form = ['role' => 'agent', 'first_name' => 'Pat', 'last_name' => 'Reyes', 'email' => 'pat@example.com', 'phone' => '0917 000 6666', 'password' => 'secret12'];
+
+    $this->actingAs($admin)->get(route('admin.agents.create'))->assertOk()->assertSee('Confirm Password');
+
+    $this->post(route('admin.agents.store'), $form + ['password_confirmation' => 'secret13'])
+        ->assertSessionHasErrors(['password' => 'The two passwords do not match. Type the same password in both boxes.']);
+    expect(User::where('email', 'pat@example.com')->exists())->toBeFalse();
+
+    $this->post(route('admin.agents.store'), $form + ['password_confirmation' => 'secret12'])->assertSessionHasNoErrors();
+    expect(User::where('email', 'pat@example.com')->exists())->toBeTrue();
 });

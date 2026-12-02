@@ -59,7 +59,7 @@
             </div>
 
             <!-- Email, Phone & Initial Password -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label for="email_name" class="block text-[11px] font-bold text-dark/70 mb-1">Agent Login Email *</label>
                     <div class="flex">
@@ -84,6 +84,13 @@
                     <input id="password" type="password" name="password" required minlength="6"
                            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
                            placeholder="At least 6 characters">
+                    @error('password') <p class="text-[11px] font-semibold text-rose-600 mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="password_confirmation" class="block text-[11px] font-bold text-dark/70 mb-1">Confirm Password *</label>
+                    <input id="password_confirmation" type="password" name="password_confirmation" required minlength="6" autocomplete="new-password"
+                           class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                           placeholder="Type the password again">
                 </div>
             </div>
 

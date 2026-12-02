@@ -144,7 +144,7 @@ test('the staff directory is read-only: adding, editing, permissions and deletin
     // Typing the addresses does nothing either.
     $this->actingAs($viewer)->get(route('admin.agents.create'))->assertRedirect();
     $this->actingAs($viewer)->get(route('admin.agents.edit', $colleague))->assertRedirect();
-    $this->actingAs($viewer)->post(route('admin.agents.store'), ['first_name' => 'X', 'last_name' => 'Y', 'email' => 'x@example.com', 'phone' => '0917', 'password' => 'secret12', 'role' => 'admin'])->assertRedirect();
+    $this->actingAs($viewer)->post(route('admin.agents.store'), ['first_name' => 'X', 'last_name' => 'Y', 'email' => 'x@example.com', 'phone' => '0917', 'password' => 'secret12', 'password_confirmation' => 'secret12', 'role' => 'admin'])->assertRedirect();
     $this->actingAs($viewer)->put(route('admin.agents.update', $viewer), ['first_name' => 'Me', 'last_name' => 'Me', 'email' => $viewer->email, 'phone' => '0917', 'allowed_pages' => ['staff', 'dashboard', 'chats']])->assertRedirect();
     $this->actingAs($viewer)->delete(route('admin.agents.destroy', $colleague))->assertRedirect();
 

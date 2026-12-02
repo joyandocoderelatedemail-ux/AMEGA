@@ -31,7 +31,7 @@ test('an admin who changes their own password stays signed in', function () {
 
     $this->put(route('admin.agents.update', $admin), [
         'first_name' => 'Ana', 'last_name' => 'Cruz', 'email' => 'boss@example.com', 'phone' => '0917 000 1111',
-        'password' => 'a-new-password',
+        'password' => 'a-new-password', 'password_confirmation' => 'a-new-password',
     ])->assertSessionHasNoErrors();
 
     $this->get(route('admin.agents.index'))->assertOk();

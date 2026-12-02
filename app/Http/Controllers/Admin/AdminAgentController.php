@@ -129,12 +129,13 @@ class AdminAgentController extends Controller
             'email_name' => ['nullable', 'regex:/^[a-z0-9._-]+$/', 'max:64'],
             'email' => 'required|email|max:255|unique:users,email',
             'phone' => 'required|string|max:255',
-            'password' => 'required|string|min:6',
+            'password' => 'required|string|min:6|confirmed',
             'role' => ['nullable', Rule::in([...array_keys(self::STAFF_ROLES), self::IMMIGRATION_AGENT])],
             'allowed_pages' => 'nullable|array',
             'allowed_pages.*' => ['string', Rule::in(array_keys(User::PAGE_PERMISSIONS))],
         ], [
             'email_name.regex' => 'Use only letters, numbers, dots, dashes and underscores before the @.',
+            'password.confirmed' => 'The two passwords do not match. Type the same password in both boxes.',
         ]);
         unset($validated['email_name']);
 
@@ -283,9 +284,11 @@ class AdminAgentController extends Controller
             'suffix' => 'nullable|string|max:20',
             'email' => 'required|email|max:255|unique:users,email,'.$agent->id,
             'phone' => 'required|string|max:255',
-            'password' => 'nullable|string|min:6',
+            'password' => 'nullable|string|min:6|confirmed',
             'allowed_pages' => 'nullable|array',
             'allowed_pages.*' => ['string', Rule::in(array_keys(User::PAGE_PERMISSIONS))],
+        ], [
+            'password.confirmed' => 'The two passwords do not match. Type the same new password in both boxes.',
         ]);
 
         $validated['name'] = Str::squish($validated['first_name'].' '.($validated['middle_name'] ?? '').' '.$validated['last_name'].' '.($validated['suffix'] ?? ''));
