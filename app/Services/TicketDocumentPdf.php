@@ -17,16 +17,6 @@ use Throwable;
  */
 class TicketDocumentPdf
 {
-    private const LOGO_PATH = 'newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png';
-
-    /**
-     * Width the letterhead logo is scaled down to. The source is 2680px wide,
-     * which on its own makes each PDF over a megabyte.
-     */
-    private const LOGO_WIDTH = 600;
-
-    private static ?string $logo = null;
-
     /**
      * Attach the ticket's paperwork to an email: the Data Privacy Consent Form
      * always, the Booking Agreement once one has been drawn up. A document that
@@ -80,7 +70,6 @@ class TicketDocumentPdf
     {
         return Pdf::loadView('ticketing.agreements.pdf', [
             'agreement' => $agreement,
-            'logo' => self::logo(),
         ] + BookingAgreementSheet::data($agreement))
             ->setPaper('a4')
             ->setOption('isFontSubsettingEnabled', true)
@@ -91,7 +80,6 @@ class TicketDocumentPdf
     {
         return Pdf::loadView('ticketing.waivers.visa-waiver-pdf', [
             'waiver' => $waiver,
-            'logo' => self::logo(),
         ])
             ->setPaper('a4')
             ->setOption('isFontSubsettingEnabled', true)
@@ -104,49 +92,9 @@ class TicketDocumentPdf
             'consent' => DataPrivacyConsent::forTicket($ticket),
             // Resent before issue, the officer who took the booking is the agent.
             'handlingAgent' => $ticket->issuedBy?->name ?? $ticket->createdBy?->name,
-            'logo' => self::logo(),
         ])
             ->setPaper('a4')
             ->setOption('isFontSubsettingEnabled', true)
             ->output();
-    }
-
-    /**
-     * The letterhead logo inlined, so the PDF never has to fetch a URL.
-     */
-    public static function logo(): ?string
-    {
-        $path = public_path(self::LOGO_PATH);
-
-        if (! is_file($path)) {
-            return null;
-        }
-
-        return self::$logo ??= 'data:image/png;base64,'.base64_encode(self::scaledPng($path));
-    }
-
-    /**
-     * The PNG at LOGO_WIDTH, keeping its transparency; the original bytes
-     * when GD is unavailable.
-     */
-    private static function scaledPng(string $path): string
-    {
-        $original = (string) file_get_contents($path);
-        $source = function_exists('imagecreatefromstring') ? @imagecreatefromstring($original) : false;
-
-        if ($source === false || imagesx($source) <= self::LOGO_WIDTH) {
-            return $original;
-        }
-
-        $height = (int) round(imagesy($source) * self::LOGO_WIDTH / imagesx($source));
-        $scaled = imagecreatetruecolor(self::LOGO_WIDTH, $height);
-        imagealphablending($scaled, false);
-        imagesavealpha($scaled, true);
-        imagecopyresampled($scaled, $source, 0, 0, 0, 0, self::LOGO_WIDTH, $height, imagesx($source), imagesy($source));
-
-        ob_start();
-        imagepng($scaled, null, 9);
-
-        return (string) ob_get_clean();
     }
 }

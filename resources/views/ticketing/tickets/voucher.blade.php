@@ -257,6 +257,8 @@
             .two-col, .signoff { grid-template-columns: 1fr; }
             .fare { width: 100%; }
         }
+            /* With the letterhead's logo instead of its own, the title block stays on the right. */
+        .masthead > .doc { margin-left: auto; }
     </style>
 </head>
 <body>
@@ -270,11 +272,12 @@
     <a class="ghost" href="{{ route('ticketing.tickets.show', $ticket) }}">Back to ticket</a>
 </div>
 
-<main class="sheet">
+<x-letterhead>
+<main class="sheet lh-host">
 
     <header class="masthead">
         <div>
-            <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
+            <img class="lh-replaced" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
         </div>
         <div class="doc">
             <h1>{{ $documentTitle }}</h1>
@@ -652,6 +655,7 @@
         <span>Printed {{ now()->format('M j, Y g:i A') }}</span>
     </footer>
 </main>
+</x-letterhead>
 
 </body>
 </html>

@@ -13,10 +13,16 @@
     * { box-sizing: border-box; }
     html, body { margin: 0; }
     body { background: #E9EDF3; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 10.5pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .paper { position: relative; width: 210mm; min-height: 297mm; margin: 18px auto; background: #fff url('{{ asset('images/letterhead/amega-a4.jpg') }}') top center / 210mm 297mm no-repeat; box-shadow: 0 2px 12px rgba(0, 0, 0, .12); }
+    .paper { position: relative; width: 210mm; min-height: 297mm; margin: 18px auto; background: #fff; box-shadow: 0 2px 12px rgba(0, 0, 0, .12); }
     /* On screen the letterhead sits behind the first page; printed, each page gets it behind the text. Its logo
        ends 22 mm down and its footer starts at 271 mm: the empty header and footer rows keep the text clear. */
     .screen-logo { display: none; }
+    /* On screen the document is one long sheet: the letterhead's header sits at its top and its footer at its very
+       end, never across the text. Printed, every page gets the whole letterhead (below). */
+    .paper::before, .paper::after { content: ''; position: absolute; left: 0; width: 210mm; pointer-events: none;
+        background: url('{{ asset('images/letterhead/amega-a4.jpg') }}') no-repeat; background-size: 210mm 297mm; }
+    .paper::before { top: 0; height: 30mm; background-position: top center; }
+    .paper::after { bottom: 0; height: 29mm; background-position: bottom center; }
     .letterhead { display: none; }
     table.layout { width: 100%; border-collapse: collapse; }
     table.layout > thead td { height: 30mm; padding: 0; }
@@ -57,6 +63,7 @@
         body { background: #fff; }
         .toolbar { display: none; }
         .paper { margin: 0; box-shadow: none; background: none; min-height: 0; }
+        .paper::before, .paper::after { display: none; }
         .screen-logo { display: none; }
         .letterhead { display: block; position: fixed; top: 0; left: 0; width: 210mm; height: 297mm; z-index: -1; }
         .fill:focus, .cell:focus { background: none; }

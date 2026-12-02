@@ -12,7 +12,6 @@
     <meta charset="utf-8">
     <title>Booking Agreement - {{ $agreement->agreement_number }}</title>
     <style>
-        @page { size: A4 portrait; margin: 11mm 16mm 24mm; }
 
         body {
             margin: 0;
@@ -117,21 +116,9 @@
     </style>
 </head>
 <body>
+@include('partials._pdf-letterhead')
 
-<div class="footer">
-    Unit 1, Astrofield Building, Balibago, Angeles City 2009 Pampanga, Philippines<br>
-    +63 992 922 5733 &nbsp;|&nbsp; +63 949 9900 663 &nbsp;|&nbsp; +63 961 645 9703 &nbsp;|&nbsp; sales@amegatravelandtour.com<br>
-    www.amegatravelandtour.com &nbsp;|&nbsp; Facebook: @AmegaTravel
-</div>
 
-<table class="letterhead">
-    <tr>
-        @if ($logo)
-            <td style="padding-right: 10px;"><img src="{{ $logo }}" alt="Amega Travel and Tours Services"></td>
-        @endif
-        <td class="tagline">Endless Possibilities in Travel and Tourism</td>
-    </tr>
-</table>
 
 <table class="title-block">
     <tr>

@@ -4,9 +4,6 @@
     <meta charset="utf-8">
     <title>Quotation {{ $quotation->quote_number }}</title>
     <style>
-        /* The letterhead's logo ends 22 mm down and its footer starts at 271 mm: every page keeps clear of both. */
-        @page { size: A4 portrait; margin: 30mm 18mm 29mm; }
-        .page-letterhead { position: fixed; top: -30mm; left: -18mm; width: 210mm; height: 297mm; z-index: -1; }
 
         body { margin: 0; font-family: "DejaVu Sans", sans-serif; color: #1F2937; font-size: 9pt; line-height: 1.4; }
         table { border-collapse: collapse; }
@@ -51,9 +48,7 @@
 </head>
 <body>
 
-@if ($letterhead)
-    <img class="page-letterhead" src="{{ $letterhead }}" alt="">
-@endif
+@include('partials._pdf-letterhead')
 
 <table class="letterhead">
     <tr>

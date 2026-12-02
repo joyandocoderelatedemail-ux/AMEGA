@@ -74,6 +74,8 @@
             .toolbar { display: none; }
             .sheet { margin: 0; padding: 0; width: auto; box-shadow: none; }
         }
+            /* With the letterhead's logo instead of its own, the receipt title stays on the right. */
+        .masthead > div { margin-left: auto; }
     </style>
 </head>
 <body>
@@ -87,9 +89,10 @@
     <a class="ghost" href="{{ $backUrl ?? route('ticketing.tickets.show', $ticket) }}">Back to ticket</a>
 </div>
 
-<main class="sheet">
+<x-letterhead size="a5">
+<main class="sheet lh-host">
     <header class="masthead">
-        <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
+        <img class="lh-replaced" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
         <div>
             <h1>{{ $isRefund ? 'Refund Receipt' : 'Official Receipt' }}</h1>
             <div class="no">{{ $payment->receiptNumber() }}</div>
@@ -132,6 +135,7 @@
 
     <p class="foot">This receipt is issued for the payment recorded above. Keep it for your records.</p>
 </main>
+</x-letterhead>
 
 </body>
 </html>

@@ -32,6 +32,7 @@
         .toolbar a, .toolbar button { padding: 8px 14px; font: bold 13px Arial, sans-serif; cursor: pointer; border-radius: 6px; border: 1px solid #003B95; background: #fff; color: #003B95; text-decoration: none; }
         .toolbar button { background: #003B95; color: #fff; }
         @media print { body { background: #fff; } main { padding: 0; max-width: none; } .toolbar { display: none; } }
+            .head > div { margin-left: auto; }
     </style>
 </head>
 <body>
@@ -39,9 +40,10 @@
     <a href="{{ route('cruise-services.bookings.show', ['booking' => $booking, 'step' => 'quotation']) }}">Back to the booking</a>
     <button type="button" onclick="window.print()">Print</button>
 </div>
-<main>
+<x-letterhead>
+<main class="lh-host">
     <div class="head">
-        <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="AMEGA Travel and Tours Services">
+        <img class="lh-replaced" src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="AMEGA Travel and Tours Services">
         <div>
             <h1>Cruise Quotation</h1>
             <p><strong>{{ $booking->reference }}</strong></p>
@@ -88,12 +90,11 @@
     </table>
 
     <footer class="footer">
-        Prepared by {{ $booking->quotationBy?->name ?? $booking->creator?->name ?? auth()->user()?->name }}, Amega Travel and Tours Services<br>
-        Unit 1 Astrofield Bldg, Mitchell Avenue, Balibago, Angeles City, Pampanga<br>
-        0992 922 5733 &nbsp;|&nbsp; 0991 103 2928 &nbsp;|&nbsp; info@amegatravelandtours.com<br>
-        www.amegatravelandtour.com
+        {{-- The address and contacts are on the letterhead's footer. --}}
+        Prepared by {{ $booking->quotationBy?->name ?? $booking->creator?->name ?? auth()->user()?->name }}, Amega Travel and Tours Services
     </footer>
 </main>
+</x-letterhead>
 @if (request()->boolean('autoprint'))
     <script>window.addEventListener('load', () => window.print());</script>
 @endif

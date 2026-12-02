@@ -23,7 +23,6 @@
     <meta charset="utf-8">
     <title>Data Privacy Consent Form - {{ $consent->clientName }}</title>
     <style>
-        @page { size: A4 portrait; margin: 16mm 20mm 28mm; }
 
         body {
             margin: 0;
@@ -96,20 +95,11 @@
     </style>
 </head>
 <body>
+@include('partials._pdf-letterhead')
 
-<div class="footer">
-    Unit 1, Astrofield Building, Balibago, Angeles City 2009 Pampanga, Philippines<br>
-    +63 992 922 5733 &nbsp;|&nbsp; +63 949 9900 663 &nbsp;|&nbsp; +63 961 645 9703<br>
-    sales@amegatravelandtour.com<br>
-    www.amegatravelandtour.com &nbsp;|&nbsp; Facebook: @AmegaTravel
-</div>
 
 <table class="letterhead">
     <tr>
-        @if ($logo)
-            <td style="width: 1%; padding-right: 10px;"><img src="{{ $logo }}" alt="Amega Travel and Tours Services"></td>
-        @endif
-        <td class="tagline">Endless Possibilities in Travel and Tourism</td>
         <td class="reference">{{ $consent->reference }}</td>
     </tr>
 </table>

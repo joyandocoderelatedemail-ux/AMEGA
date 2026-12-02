@@ -203,8 +203,9 @@
     @endif
 </div>
 
-<main class="sheet">
-    <header class="letterhead">
+<x-letterhead>
+<main class="sheet lh-host">
+    <header class="letterhead lh-replaced">
         <img src="{{ asset('newassets/Amega Brand/LOGO/AMEGA LOGO_UPDATED.png') }}" alt="Amega Travel and Tours Services">
         <span class="tagline">Endless Possibilities in Travel and Tourism</span>
     </header>
@@ -340,12 +341,13 @@
         <div class="extras">Prepared by {{ $agreement->agent_name }}</div>
     @endif
 
-    <footer class="footer">
+    <footer class="footer lh-replaced">
         Unit 1, Astrofield Building, Balibago, Angeles City 2009 Pampanga, Philippines<br>
         +63 992 922 5733 &nbsp;|&nbsp; +63 949 9900 663 &nbsp;|&nbsp; +63 961 645 9703 &nbsp;|&nbsp; sales@amegatravelandtour.com<br>
         www.amegatravelandtour.com &nbsp;|&nbsp; Facebook: @AmegaTravel
     </footer>
 </main>
+</x-letterhead>
 
 </body>
 </html>
