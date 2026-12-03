@@ -1,6 +1,6 @@
 {{--
     Shown when an agent opens an application from a service's list: the whole file, read-only, on one page.
-    Expects $service, $client, $caseRow (the case's row, null for Visa Extension), $canEdit, $openServices.
+    Expects $service, $client, $caseRow (the case's row; for Visa Extension the latest extension's, null before the first), $canEdit, $openServices.
 --}}
 @php
     $hold = $caseRow ? \App\Support\CaseProgress::approvalHold($caseRow['approval']) : null;
@@ -63,7 +63,7 @@
             <span class="inline-flex px-2.5 py-1.5 rounded-lg border text-[11px] font-bold {{ \App\Support\CaseProgress::tone(\App\Support\CaseProgress::approvalHold($approvalState) ?? 'approved') }}">
                 {{ ($hold = \App\Support\CaseProgress::approvalHold($approvalState)) ? \App\Support\CaseProgress::holdLabel($hold) : 'Approved' }}
             </span>
-            {{-- Visa Extension has no case: its Notice is the passport pick-up notice, as on the folder --}}
+            {{-- No extension row to show a status for: the Notice is the passport pick-up notice, as on the folder --}}
             @include('admin.client-sheets._notice', ['client' => $client])
         </div>
     @endif

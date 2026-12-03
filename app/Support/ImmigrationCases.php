@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\ImmigrationClient;
+use App\Models\ImmigrationClientExtension;
 use App\Models\ImmigrationOverstay;
 use App\Models\ImmigrationPetition;
 use App\Models\ImmigrationRestamping;
@@ -14,7 +15,8 @@ use Illuminate\Support\Collection;
 /**
  * Every immigration case, whichever service it belongs to, as one list: the cases in a
  * client's folder, or the counter's list of cases across clients. Visa Extension is
- * the folder's own ledger rather than a case, so it is not listed here.
+ * the folder's own ledger rather than a case, so it is not listed here; each of its rows
+ * still has a status like a case's, under the kind EXTENSION (see info()).
  */
 class ImmigrationCases
 {
@@ -37,6 +39,21 @@ class ImmigrationCases
             'downgrade' => ['service' => 'visa_downgrading', 'label' => $label('visa_downgrading')],
             'ecc' => ['service' => 'ecc', 'label' => $label('ecc')],
         ];
+    }
+
+    /** The kind a Visa Extension ledger row goes by for its status, history and edit requests (not one of kinds()). */
+    public const EXTENSION = 'extension';
+
+    /**
+     * A kind's service and label: one of kinds(), or a Visa Extension row.
+     *
+     * @return array{service: string, label: string}
+     */
+    public static function info(string $kind): array
+    {
+        return $kind === self::EXTENSION
+            ? ['service' => 'visa_extension', 'label' => ImmigrationServices::find('visa_extension')['label']]
+            : self::kinds()[$kind];
     }
 
     /** SQL order putting released files with a pending edit request first, then the declined ones, so a limit never drops them. */
@@ -86,6 +103,12 @@ class ImmigrationCases
             'overstay' => ImmigrationOverstay::query(),
             'restamping' => ImmigrationRestamping::query(),
             'petition' => ImmigrationPetition::query(),
+            // Each client's latest Visa Extension: the one whose status the folder shows and changes.
+            // (No later row in the same folder; built with the query builder so the table prefix applies.)
+            'extension' => ImmigrationClientExtension::query()->whereNotExists(fn ($later) => $later
+                ->from('immigration_client_extensions as later')
+                ->whereColumn('later.immigration_client_id', 'immigration_client_extensions.immigration_client_id')
+                ->whereColumn('later.sequence', '>', 'immigration_client_extensions.sequence')),
         ];
 
         $cases = collect();
@@ -96,7 +119,10 @@ class ImmigrationCases
             }
 
             $query->with('client')
-                ->when($createdBy !== null, fn (Builder $q) => self::ownedBy($q, $createdBy))
+                ->when($createdBy !== null, fn (Builder $q) => $table === 'extension'
+                    // A ledger row has no creator of its own: it is the folder's, or whoever last sent it.
+                    ? $q->where(fn (Builder $w) => $w->where('acknowledged_by', $createdBy)->orWhereHas('client', fn (Builder $c) => $c->where('created_by', $createdBy)))
+                    : self::ownedBy($q, $createdBy))
                 ->when($table === 'petition' && $kind !== null, fn (Builder $q) => $q->where('type', $kind))
                 ->when($status === 'open', fn (Builder $q) => $q->whereNull('released_on'))
                 ->when($status === 'closed', fn (Builder $q) => $q->whereNotNull('released_on'))
@@ -188,6 +214,7 @@ class ImmigrationCases
         return match (true) {
             $kind === 'overstay' => ImmigrationOverstay::find($id),
             $kind === 'restamping' => ImmigrationRestamping::find($id),
+            $kind === self::EXTENSION => ImmigrationClientExtension::find($id),
             array_key_exists($kind, self::kinds()) => ImmigrationPetition::where('type', $kind)->find($id),
             default => null,
         };
@@ -210,6 +237,11 @@ class ImmigrationCases
     /** Whether the client already has another case of this one's service that is not released. */
     public static function hasOpenSibling(Model $case): bool
     {
+        // A client's Visa Extensions are a ledger of rows, one after another: an older row never blocks reopening one.
+        if ($case instanceof ImmigrationClientExtension) {
+            return false;
+        }
+
         return $case::query()
             ->where('immigration_client_id', $case->immigration_client_id)
             ->when($case instanceof ImmigrationPetition, fn (Builder $query) => $query->where('type', $case->type))
@@ -367,7 +399,7 @@ class ImmigrationCases
     public static function row(Model $case, ?ImmigrationClient $client): array
     {
         $kind = self::kindOf($case);
-        $service = self::kinds()[$kind]['service'];
+        $service = self::info($kind)['service'];
         $missingItems = array_values($case->missingItems());
         $missing = count($missingItems);
         $released = $case->released_on !== null;
@@ -379,7 +411,7 @@ class ImmigrationCases
             'kind' => $kind,
             'reference' => $case->reference(),
             'service' => $service,
-            'label' => self::kinds()[$kind]['label'],
+            'label' => self::info($kind)['label'],
             'summary' => self::summary($case),
             'progress' => $progress,
             'progress_label' => CaseProgress::label($progress),
@@ -407,9 +439,10 @@ class ImmigrationCases
             'released_on' => $case->released_on,
             'updated' => $case->updated_at,
             'client' => $client,
-            'url' => $client ? route('admin.client-sheets.edit', ['client_sheet' => $client->id, 'service' => $service, 'case' => $case->id]) : null,
+            // A Visa Extension row opens on its folder's ledger, which has no case of its own.
+            'url' => $client ? route('admin.client-sheets.edit', ['client_sheet' => $client->id, 'service' => $service] + ($kind === self::EXTENSION ? [] : ['case' => $case->id])) : null,
             // The same file, read-only on one page: what the application list opens.
-            'preview_url' => $client ? route('admin.client-sheets.edit', ['client_sheet' => $client->id, 'service' => $service, 'case' => $case->id, 'preview' => 1]) : null,
+            'preview_url' => $client ? route('admin.client-sheets.edit', ['client_sheet' => $client->id, 'service' => $service] + ($kind === self::EXTENSION ? [] : ['case' => $case->id]) + ['preview' => 1]) : null,
         ];
     }
 
@@ -420,6 +453,7 @@ class ImmigrationCases
             $case instanceof ImmigrationOverstay => 'overstay',
             $case instanceof ImmigrationRestamping => 'restamping',
             $case instanceof ImmigrationPetition => $case->type,
+            $case instanceof ImmigrationClientExtension => self::EXTENSION,
         };
     }
 
@@ -433,6 +467,7 @@ class ImmigrationCases
             $case instanceof ImmigrationRestamping => collect($case->applications)
                 ->map(fn ($key) => ImmigrationRestamping::APPLICATIONS[$key] ?? $key)->implode(', ') ?: 'Re-stamping',
             $case instanceof ImmigrationPetition => ImmigrationPetition::TITLES[$case->type] ?? '13(A)',
+            $case instanceof ImmigrationClientExtension => $case->ordinal.' extension'.($case->duration ? ' · '.$case->duration : ''),
         };
     }
 
@@ -443,11 +478,11 @@ class ImmigrationCases
      */
     public static function parseReference(string $term): ?array
     {
-        if (! preg_match('/^\s*(OS|RS|13AP|13AM|ACR|DC|DG|ECC)-\d{4}-0*(\d+)\s*$/i', $term, $match)) {
+        if (! preg_match('/^\s*(OS|RS|13AP|13AM|ACR|DC|DG|ECC|VE)-\d{4}-0*(\d+)\s*$/i', $term, $match)) {
             return null;
         }
 
-        $kind = ['OS' => 'overstay', 'RS' => 'restamping', '13AP' => 'spouse', '13AM' => 'permanent', 'ACR' => 'renewal', 'DC' => 'dual', 'DG' => 'downgrade', 'ECC' => 'ecc'][strtoupper($match[1])];
+        $kind = ['OS' => 'overstay', 'RS' => 'restamping', '13AP' => 'spouse', '13AM' => 'permanent', 'ACR' => 'renewal', 'DC' => 'dual', 'DG' => 'downgrade', 'ECC' => 'ecc', 'VE' => self::EXTENSION][strtoupper($match[1])];
 
         return ['kind' => $kind, 'id' => (int) $match[2]];
     }
@@ -457,6 +492,7 @@ class ImmigrationCases
         return match ($table) {
             'overstay' => $kind === 'overstay',
             'restamping' => $kind === 'restamping',
+            'extension' => $kind === self::EXTENSION,
             default => in_array($kind, ImmigrationPetition::SERVICES, true),
         };
     }

@@ -180,17 +180,23 @@ class AdminClientSheetController extends Controller
                 })
                 // The extension recorded within the date range picked on the page.
                 ->filter(fn (array $pair) => $range->contains($pair[1]?->created_at))
-                ->map(fn (array $pair) => ServiceList::row(
-                    $pair[0]->full_name,
-                    collect([$pair[0]->passport_number ? 'Passport '.$pair[0]->passport_number : null, $pair[1] ? 'Extension #'.$pair[1]->sequence : null])->filter()->implode(' · '),
-                    $pair[1]?->approval_status,
-                    'Approved',
-                    CaseProgress::tone('approved'),
-                    false,
-                    $pair[1]?->review_note,
-                    route('admin.client-sheets.edit', ['client_sheet' => $pair[0]->id, 'preview' => 1]),
-                    $pair[1]?->created_at,
-                ))
+                ->map(function (array $pair): array {
+                    // The extension's own status, as the other services' files show theirs.
+                    $case = $pair[1] ? ImmigrationCases::row($pair[1], $pair[0]) : null;
+
+                    return ServiceList::row(
+                        $pair[0]->full_name,
+                        collect([$pair[0]->passport_number ? 'Passport '.$pair[0]->passport_number : null, $pair[1] ? 'Extension #'.$pair[1]->sequence : null, $case['reference'] ?? null])->filter()->implode(' · '),
+                        $pair[1]?->approval_status,
+                        $case['progress_label'] ?? CaseProgress::label(null),
+                        CaseProgress::tone($case['progress'] ?? null),
+                        $case['closed'] ?? false,
+                        $pair[1]?->review_note,
+                        route('admin.client-sheets.edit', ['client_sheet' => $pair[0]->id, 'service' => 'visa_extension', 'preview' => 1]),
+                        $pair[1]?->created_at,
+                        $case['edit_request'] ?? null,
+                    );
+                })
                 ->sortBy(fn (array $row) => match ($row['hold']) {
                     CaseProgress::AWAITING_ADMIN => 0,
                     CaseProgress::RETURNED => 1,
@@ -567,10 +573,14 @@ class AdminClientSheetController extends Controller
         }
 
         // Clearing a ledger row deletes it. A row the cashier took money on is never removed; an approved one only by an approver.
+        // A released extension is locked like any released file: its row cannot be changed or cleared until it is reopened.
         if ($this->usesLedger($request)) {
             $approver = $request->user()->hasPermission('immigration.approve');
             foreach ($client->extensions()->get() as $row) {
                 $sent = $request->input("extensions.{$row->sequence}", []);
+                if ($row->released_on && self::ledgerRowChanged($row, $sent)) {
+                    return "{$row->reference()} ({$row->ordinal} extension) is released and locked, so nothing was saved. Ask an admin to unlock it (Request edit), or reopen it if you are an approver.";
+                }
                 if (! collect(['extension_date', 'details', 'estimated_cost', 'refund'])->every(fn (string $field): bool => blank($sent[$field] ?? null))) {
                     continue;
                 }
@@ -603,6 +613,22 @@ class AdminClientSheetController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Whether the form sent different values for a ledger row than it has on file. Amount Paid and the SOA / OR #
+     * never come from the form, and a saved row sends no length.
+     *
+     * @param  array<string, mixed>  $sent
+     */
+    private static function ledgerRowChanged(ImmigrationClientExtension $row, array $sent): bool
+    {
+        $money = fn ($value): ?float => blank($value) ? null : round((float) $value, 2);
+
+        return (string) ($sent['extension_date'] ?? '') !== (string) $row->extension_date?->format('Y-m-d')
+            || trim((string) ($sent['details'] ?? '')) !== trim((string) $row->details)
+            || $money($sent['estimated_cost'] ?? null) !== $money($row->estimated_cost)
+            || $money($sent['refund'] ?? null) !== $money($row->refund);
     }
 
     private function caseId(Request $request): ?int

@@ -270,7 +270,7 @@ class ImmigrationApprovalController extends Controller
 
         // A released file the agent asked to edit: waiting (Pending tab) or declined (Returned tab).
         $edits = in_array($status, ['pending', 'returned'], true)
-            ? collect([ImmigrationPetition::class, ImmigrationOverstay::class, ImmigrationRestamping::class])
+            ? collect([ImmigrationPetition::class, ImmigrationOverstay::class, ImmigrationRestamping::class, ImmigrationClientExtension::class])
                 ->flatMap(fn (string $model) => $model::with(['client', 'editRequestedBy:id,name'])->when(
                     $status === 'pending',
                     fn ($query) => $query->editRequested(),
@@ -325,8 +325,8 @@ class ImmigrationApprovalController extends Controller
     private function editRow(Model $case, string $status): array
     {
         $kind = ImmigrationCases::kindOf($case);
-        $label = ImmigrationCases::kinds()[$kind]['label'];
-        $service = ImmigrationCases::kinds()[$kind]['service'];
+        $label = ImmigrationCases::info($kind)['label'];
+        $service = ImmigrationCases::info($kind)['service'];
         $client = $case->client;
         $agent = $case->editRequestedBy?->name;
 

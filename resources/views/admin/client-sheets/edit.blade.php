@@ -21,7 +21,9 @@
     // The agent's preview: the case's row for the status dropdown, and whether the file can be edited from it.
     // A file with the admin (waiting for approval) or a released one stays read-only. An approved file is locked
     // for anyone who cannot approve: they use Request edit. An approver's change to it goes back through approval.
-    $caseRow = $current?->exists ? ImmigrationCases::row($current, $client) : null;
+    // Visa Extension has no case: its status is the latest ledger row's, each row being one extension filed with the BI.
+    $extensionRow = $service['key'] === 'visa_extension' && $latestExtension?->exists ? ImmigrationCases::row($latestExtension, $client) : null;
+    $caseRow = $current?->exists ? ImmigrationCases::row($current, $client) : $extensionRow;
     $approvalState = $current?->exists ? $current->approval_status : $latestExtension?->approval_status;
     $isReleased = $current?->exists && $current->released_on !== null;
     $approvalLocked = $current?->exists && $current->approval_status === 'approved' && ! auth()->user()->can('immigration.approve');
@@ -90,6 +92,19 @@
                     @if ($overstay?->overstayLength())
                         <span class="text-dark/50">&middot; {{ $overstay->overstayLength() }} past the stay that lapsed {{ $overstay->expired_on->format('M d, Y') }}</span>
                     @endif
+                </div>
+            @elseif ($extensionRow)
+                {{-- The latest extension's status, changed right here as on the other services' files. --}}
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs mt-3 pt-3 border-t border-slate-100">
+                    <span class="font-bold text-dark">{{ $service['label'] }}</span>
+                    <span class="text-dark/30">&middot;</span> <span class="font-mono font-bold text-primary">{{ $extensionRow['reference'] }}</span>
+                    <span class="text-dark/30">&middot;</span> <span class="text-dark/60">{{ $extensionRow['summary'] }}</span>
+                    <span class="text-dark/30">&middot;</span>
+                    @include('admin.immigration._case-status', ['case' => $extensionRow, 'readOnly' => $preview])
+                    @include('admin.immigration._case-lock-actions', ['case' => $extensionRow, 'readOnly' => $preview])
+                    @unless ($preview)
+                        @include('admin.client-sheets._notice', ['client' => $client, 'caseRow' => $extensionRow])
+                    @endunless
                 </div>
             @endif
             @if ($service['key'] === 'visa_extension' && ($band = $client->validity_band))
@@ -179,7 +194,7 @@
             @endif
         </div>
 
-        {{-- A folder with no case to show a status for (Visa Extension): its Notice is the passport pick-up notice --}}
+        {{-- A folder with no case to show a status for (Visa Extension with no extension yet): its Notice is the passport pick-up notice --}}
         @if (! $preview && ! $caseRow)
             @include('admin.client-sheets._notice', ['client' => $client, 'standalone' => true])
         @endif

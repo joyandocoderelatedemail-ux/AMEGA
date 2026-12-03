@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasEditRequests;
 use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\InVisibleFolderScope;
+use App\Support\CaseProgress;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,6 +17,7 @@ use Illuminate\Support\Carbon;
 #[ScopedBy([InVisibleFolderScope::class])]
 class ImmigrationClientExtension extends Model
 {
+    use HasEditRequests;
     use HasFactory;
     use HasPaymentPlan;
     use NeedsAdminApproval;
@@ -70,7 +73,47 @@ class ImmigrationClientExtension extends Model
             'approval_requested_at' => 'datetime',
             'reviewed_at' => 'datetime',
             'acknowledged_at' => 'datetime',
+            'workflow_status_at' => 'datetime',
+            'filed_on' => 'date',
+            'released_on' => 'date',
         ];
+    }
+
+    /**
+     * "VE-2026-0014": each ledger row is its own Visa Extension file, with the same status dropdown,
+     * status history, Released lock and edit requests as the other Immigration files.
+     */
+    public function reference(): string
+    {
+        if (! $this->exists) {
+            return 'New';
+        }
+
+        return 'VE-'.($this->created_at ?? now())->format('Y').'-'.str_pad((string) $this->id, 4, '0', STR_PAD_LEFT);
+    }
+
+    /** Where the extension stands in the desk's workflow (see CaseProgress); in preparation until updated. */
+    public function progressKey(): string
+    {
+        return array_key_exists((string) $this->workflow_status, CaseProgress::OPTIONS) ? $this->workflow_status : CaseProgress::DEFAULT;
+    }
+
+    /** A Visa Extension has no requirements checklist: nothing is ever listed as missing. */
+    public function missingItems(): array
+    {
+        return [];
+    }
+
+    /** Why the extension cannot go to the BI yet for want of a payment, or null. $doing reads as "marked Submitted". */
+    public function cashierBlocker(string $doing): ?string
+    {
+        if ((float) $this->amount_paid > 0) {
+            return null;
+        }
+
+        return (float) $this->estimated_cost <= 0
+            ? "It has no cost yet, so it cannot be {$doing}. Enter the cost and save; once the admin approves it, the client pays at the cashier."
+            : "It has no payment recorded at the cashier yet, so it cannot be {$doing}. The client pays at the cashier first.";
     }
 
     /**

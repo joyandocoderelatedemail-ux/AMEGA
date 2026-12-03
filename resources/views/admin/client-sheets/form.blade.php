@@ -673,7 +673,12 @@
                 </thead>
                 <tbody>
                     @for ($sequence = 1; $sequence <= ImmigrationClient::LEDGER_ROWS; $sequence++)
-                        @php $row = $client->exists ? $client->extensionAt($sequence) : null; @endphp
+                        @php
+                            $row = $client->exists ? $client->extensionAt($sequence) : null;
+                            // A released extension is locked: its values still post (read-only, not disabled), so the save keeps them.
+                            $rowLocked = $row?->released_on !== null;
+                            $rowCell = $rowLocked ? str_replace(['bg-gray-50', 'text-dark'], ['bg-slate-100', 'text-slate-500'], $cell).' cursor-not-allowed' : $cell;
+                        @endphp
                         <tr style="vertical-align: top" @input="rows[{{ $sequence }}].changed = rows[{{ $sequence }}].saved"
                             :class="rows[{{ $sequence }}].saved && !rows[{{ $sequence }}].changed ? 'bg-emerald-50/60' : ''">
                             <td class="py-1.5 pr-2 pt-3 text-[11px] font-bold text-dark/70 whitespace-nowrap">
@@ -688,16 +693,16 @@
                                 @endif
                             </td>
                             <td class="py-1.5 px-2">
-                                <input type="date" name="extensions[{{ $sequence }}][extension_date]" @input="start({{ $sequence }})"
-                                       value="{{ old("extensions.$sequence.extension_date", $row?->extension_date?->format('Y-m-d')) }}" class="{{ $cell }}">
+                                <input type="date" name="extensions[{{ $sequence }}][extension_date]" @input="start({{ $sequence }})" @readonly($rowLocked)
+                                       value="{{ old("extensions.$sequence.extension_date", $row?->extension_date?->format('Y-m-d')) }}" class="{{ $rowCell }}">
                             </td>
                             <td class="py-1.5 px-2" style="min-width: 10rem">
-                                <input type="text" name="extensions[{{ $sequence }}][details]" x-model="rows[{{ $sequence }}].details" class="{{ $cell }}">
+                                <input type="text" name="extensions[{{ $sequence }}][details]" x-model="rows[{{ $sequence }}].details" @readonly($rowLocked) class="{{ $rowCell }}">
                                 <input type="hidden" name="extensions[{{ $sequence }}][duration]" :value="rows[{{ $sequence }}].saved ? '' : durationFor({{ $sequence }})">
                             </td>
                             <td class="py-1.5 px-2 w-32">
                                 <input type="number" step="0.01" min="0" name="extensions[{{ $sequence }}][estimated_cost]" aria-label="Estimated cost, row {{ $sequence }}"
-                                       x-model="rows[{{ $sequence }}].cost" @input="rows[{{ $sequence }}].manual = true" class="{{ $cell }}">
+                                       x-model="rows[{{ $sequence }}].cost" @input="rows[{{ $sequence }}].manual = true" @readonly($rowLocked) class="{{ $rowCell }}">
                                 {{-- Where the cost came from, or the suggestion when it was typed over --}}
                                 <template x-if="rate({{ $sequence }})">
                                     <p class="mt-1 text-[10px] leading-tight">
@@ -718,13 +723,19 @@
                                 x-text="hasMoney({{ $sequence }}) ? '₱' + money(balance({{ $sequence }})) : ''"></td>
                             <td class="py-1.5 px-2" style="min-width: 6rem">
                                 <input type="number" step="0.01" min="0" name="extensions[{{ $sequence }}][refund]" aria-label="Refund, row {{ $sequence }}"
-                                       x-model="rows[{{ $sequence }}].refund" class="{{ $cell }}">
+                                       x-model="rows[{{ $sequence }}].refund" @readonly($rowLocked) class="{{ $rowCell }}">
                             </td>
                             {{-- Worked out: what was paid, less any refund --}}
                             <td class="py-1.5 px-2 pt-3 text-xs font-bold text-dark tabular-nums whitespace-nowrap"
                                 x-text="hasMoney({{ $sequence }}) ? '₱' + money(total({{ $sequence }})) : ''"></td>
                             {{-- On file, started but not saved, or saved and since changed --}}
                             <td class="py-1.5 pl-2 pt-3 whitespace-nowrap">
+                                @if ($rowLocked)
+                                    <span class="inline-flex items-center gap-1 mb-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-extrabold uppercase tracking-wider"
+                                          title="{{ $row->reference() }} was released on {{ $row->released_on->format('M d, Y') }}. Reopen it, or use Request edit, to change it.">
+                                        <i data-lucide="lock" class="w-3 h-3"></i> Released
+                                    </span>
+                                @endif
                                 <span x-show="rows[{{ $sequence }}].saved && !rows[{{ $sequence }}].changed"
                                       class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-100 text-emerald-700 text-[10px] font-extrabold uppercase tracking-wider"
                                       :title="'Saved ' + (rows[{{ $sequence }}].savedOn || '')">

@@ -87,7 +87,7 @@ class AdminNotifications
 
             // Agents' requests to edit a released file wait on the approvers too (not the ones they asked themselves).
             if ($key === 'immigration_approvals') {
-                $edits = collect([ImmigrationPetition::class, ImmigrationOverstay::class, ImmigrationRestamping::class])
+                $edits = collect([ImmigrationPetition::class, ImmigrationOverstay::class, ImmigrationRestamping::class, ImmigrationClientExtension::class])
                     ->map(fn (string $model) => $model::withoutGlobalScopes()->whereHas('client')->editRequested()
                         ->where(fn ($q) => $q->whereNull('edit_requested_by')->orWhere('edit_requested_by', '!=', $user->id)));
                 $counts[$key] += $edits->sum(fn ($query) => (clone $query)->count());
