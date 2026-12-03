@@ -11,7 +11,7 @@
     $current = $overstay ?? $restamping ?? $petition;
     $button = 'h-9 px-3 whitespace-nowrap bg-white border border-slate-200 text-slate-700 font-bold text-xs rounded-lg hover:bg-slate-50 hover:border-slate-300 transition-colors inline-flex items-center justify-center gap-2';
     $openServices = $cases->where('closed', false)->pluck('service')->all();
-    $startable = collect(ImmigrationServices::all())->where('available', true);
+    $startable = collect(ImmigrationServices::startable());
     $latestExtension = $client->extensions->sortByDesc('sequence')->first();
     // Read-only when an admin opens a file from the approvals page; the banner approves or returns it.
     $preview = $preview ?? false;

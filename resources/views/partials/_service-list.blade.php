@@ -34,11 +34,13 @@
                     @endforeach
                     <x-date-range label="Opened" :inputClass="$input" buttonClass="px-4 py-2 rounded-lg bg-navy-700 text-white text-xs font-semibold hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2" />
                 </form>
+                @if ($newUrl)
                 <a href="{{ $newUrl }}"
                    class="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-navy-700 text-white text-sm font-semibold hover:bg-navy-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2">
                     <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>
                     New {{ $label }}
                 </a>
+                @endif
             </div>
         </div>
     </div>
@@ -47,7 +49,9 @@
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-10 text-center">
             @if ($range->isAllTime())
                 <p class="text-sm font-semibold text-slate-700">No {{ $label }} transactions yet.</p>
-                <p class="text-xs text-slate-500 mt-1">Start one with New {{ $label }}.</p>
+                @if ($newUrl)
+                    <p class="text-xs text-slate-500 mt-1">Start one with New {{ $label }}.</p>
+                @endif
             @else
                 <p class="text-sm font-semibold text-slate-700">Nothing was opened in this date range.</p>
                 <a href="{{ request()->fullUrlWithoutQuery(['from', 'to', 'range']) }}" class="inline-block mt-2 text-xs font-semibold text-navy-700 hover:underline">Show all dates</a>

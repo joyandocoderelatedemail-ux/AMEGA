@@ -3,7 +3,9 @@
 use App\Models\ImmigrationCategory;
 use App\Models\ImmigrationPricingTier;
 use App\Models\User;
+use Database\Seeders\ImmigrationPricingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 uses(RefreshDatabase::class);
@@ -202,4 +204,42 @@ test('the pricing rows are grouped by category tabs, then by tier', function () 
         ->assertSee('tab: '.$crtv->id, false);
     $this->actingAs($admin)->get(route('admin.immigration-pricing.index', ['payment_method' => 'card']))->assertOk()
         ->assertSee('2nd Extension')->assertDontSee('29 days');
+});
+
+test('a price row can be Half processing (2-3 working days), and the Half rates are on the list', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $category = ImmigrationCategory::factory()->create();
+
+    $this->actingAs($admin)->get('/admin/immigration-pricing/create')->assertOk()->assertSee('Half (2-3 working days)');
+    $this->actingAs($admin)->post('/admin/immigration-pricing', [
+        'immigration_category_id' => $category->id, 'extension_label' => '1st Extension', 'duration_label' => '29 days',
+        'process_type' => 'half', 'payment_method' => 'cash', 'price' => '3800', 'is_active' => '1',
+    ])->assertSessionHasNoErrors()->assertRedirect('/admin/immigration-pricing');
+    $this->assertDatabaseHas('immigration_pricing_tiers', ['immigration_category_id' => $category->id, 'process_type' => 'half', 'price' => 3800]);
+
+    // The office's sheet: Half for the 1st, 2nd (with and without an I-Card) and 3rd extensions, cash.
+    $this->seed(ImmigrationPricingSeeder::class);
+    $half = fn (string $extension, string $length, ?string $condition) => ImmigrationPricingTier::published()
+        ->where(['extension_label' => $extension, 'duration_label' => $length, 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => $condition])
+        ->value('price');
+    expect((float) $half('1st Extension', '29 days', 'Visa waiver on arrival'))->toBe(3800.0)
+        ->and((float) $half('2nd Extension', '2 months', 'Valid ACR I-Card'))->toBe(4100.0)
+        ->and((float) $half('2nd Extension', '1 month', 'No valid ACR I-Card'))->toBe(7600.0)
+        ->and((float) $half('2nd Extension', '2 months', 'I-Card needs renewal'))->toBe(7300.0)
+        ->and((float) $half('3rd Extension', '1 month', null))->toBe(3100.0)
+        ->and((float) $half('3rd Extension', '2 months', 'Plus I-Card renewal'))->toBe(6800.0);
+});
+
+test('the Half migration adds the rates to an existing price list once, and takes them away on rollback', function () {
+    $this->seed(ImmigrationPricingSeeder::class);
+    DB::table('immigration_pricing_tiers')->where('process_type', 'half')->delete();
+    $migration = require database_path('migrations/2026_12_03_090000_add_half_processing_rates.php');
+
+    $migration->up();
+    $migration->up();
+    expect(ImmigrationPricingTier::where('process_type', 'half')->count())->toBe(13)
+        ->and(ImmigrationPricingTier::where('process_type', 'half')->where('processing_time', '2-3 working days')->count())->toBe(13);
+
+    $migration->down();
+    expect(ImmigrationPricingTier::where('process_type', 'half')->count())->toBe(0);
 });

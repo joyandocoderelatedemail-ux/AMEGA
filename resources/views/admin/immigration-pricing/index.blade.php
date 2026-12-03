@@ -160,7 +160,7 @@
                                                     @endif
                                                 </td>
                                                 <td class="py-3.5 px-3">
-                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase {{ $tier->process_type === 'express' ? 'bg-rose-100 text-rose-800' : 'bg-sky-100 text-sky-800' }}">
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase {{ match ($tier->process_type) { 'express' => 'bg-rose-100 text-rose-800', 'half' => 'bg-amber-100 text-amber-800', default => 'bg-sky-100 text-sky-800' } }}">
                                                         {{ $tier->process_type }}
                                                     </span>
                                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase {{ $tier->payment_method === 'card' ? 'bg-violet-100 text-violet-800' : 'bg-emerald-100 text-emerald-800' }}">

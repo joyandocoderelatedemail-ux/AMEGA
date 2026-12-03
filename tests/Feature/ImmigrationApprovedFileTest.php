@@ -55,7 +55,6 @@ dataset('services', [
     'ECC' => ['ecc', 'ecc', ['petition' => ['details' => ['ecc_kind' => 'ecc']]]],
     '13/A Spouse' => ['13a_spouse', 'spouse', ['petition' => ['details' => ['petitioner_last' => 'Santos', 'petitioner_first' => 'Maria']]]],
     '13/A Permanent' => ['13a_permanent', 'permanent', ['petition' => ['details' => ['petitioner_last' => 'Santos', 'petitioner_first' => 'Maria']]]],
-    'ACR I-Card Renewal' => ['permanent_13a_series', 'renewal', ['petition' => ['details' => ['acr_number' => 'E123456']]]],
     'Dual Citizenship' => ['dual_citizenship', 'dual', ['petition' => ['details' => ['name_ph' => 'Kim Minjun']]]],
     'Visa Downgrading' => ['visa_downgrading', 'downgrade', ['petition' => ['details' => ['visa_category' => 'employment']]]],
     'Visa Overstaying' => ['visa_overstaying', 'overstay', ['overstay' => ['expired_on' => '2026-09-01']]],

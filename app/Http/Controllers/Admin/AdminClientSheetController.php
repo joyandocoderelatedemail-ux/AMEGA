@@ -41,6 +41,8 @@ use Illuminate\View\View;
 
 class AdminClientSheetController extends Controller
 {
+    private const RETIRED_MESSAGE = 'ACR I-Card Renewal is no longer started as its own file. Renew the I-Card with the Visa Extension, on the + I-Card renewal rate.';
+
     /** How many matches of each kind the type-ahead shows. */
     private const LOOKUP_LIMIT = 6;
 
@@ -223,7 +225,7 @@ class AdminClientSheetController extends Controller
     public function start(Request $request)
     {
         return view('admin.client-sheets.start', [
-            'service' => ImmigrationServices::find($request->input('service')),
+            'service' => ImmigrationServices::findStartable($request->input('service')),
             'folders' => ImmigrationClient::orderBy('last_name')
                 ->orderBy('given_name')
                 ->paginate(self::FOLDER_LIST_PER_PAGE)
@@ -237,7 +239,7 @@ class AdminClientSheetController extends Controller
      */
     public function startNewClient(Request $request)
     {
-        $service = ImmigrationServices::find($request->input('service'));
+        $service = ImmigrationServices::findStartable($request->input('service'));
         $rules = Arr::only(ClientProfileService::registrationRules(), [
             'first_name', 'middle_name', 'last_name', 'suffix', 'no_email', 'no_phone', 'email', 'phone', 'nationality',
         ]);
@@ -264,8 +266,8 @@ class AdminClientSheetController extends Controller
                 ...$this->namePrefill((string) $request->input('name')),
             ]);
 
-        // The page speaks for the service the agent picked from the Services menu.
-        $service = ImmigrationServices::find($request->input('service'));
+        // The page speaks for the service the agent picked from the Services menu (never a retired one).
+        $service = ImmigrationServices::findStartable($request->input('service'));
 
         // Opened from a quotation: the new case starts with the quoted fee.
         $cases = [];
@@ -323,6 +325,10 @@ class AdminClientSheetController extends Controller
 
     public function store(Request $request)
     {
+        if ($this->startsRetiredCase($request)) {
+            return back()->withInput()->with('error', self::RETIRED_MESSAGE);
+        }
+
         $this->startSave();
         $validated = $this->validateClient($request);
         $overstay = $this->validateOverstay($request);
@@ -399,6 +405,11 @@ class AdminClientSheetController extends Controller
         $restamping = $service['key'] === 're_stamping_amendment' ? $this->restampingCase($clientSheet, $caseId) : null;
         $petition = ($type = ImmigrationPetition::typeFor($service['key'])) ? $this->petitionCase($clientSheet, $type, $caseId) : null;
 
+        // A retired service opens the files it already has, but does not begin a new one.
+        if (! $service['startable'] && $petition && ! $petition->exists) {
+            return redirect(ImmigrationServices::folderUrl($clientSheet))->with('error', self::RETIRED_MESSAGE);
+        }
+
         // A returning client's new case starts from their previous one, so only what changed is edited.
         $current = $overstay ?? $restamping ?? $petition;
         $copiedFrom = $current ? $this->startFromPrevious($current, $clientSheet, $request) : null;
@@ -463,6 +474,9 @@ class AdminClientSheetController extends Controller
         // A released file, or an approved one for an agent, is locked: refuse before anything (the folder, documents, ledger) is written.
         if ($locked = $this->lockedCaseRefusal($request, $clientSheet)) {
             return back()->withInput()->with('error', $locked);
+        }
+        if ($this->startsRetiredCase($request, $clientSheet)) {
+            return back()->withInput()->with('error', self::RETIRED_MESSAGE);
         }
 
         $this->startSave();
@@ -611,6 +625,22 @@ class AdminClientSheetController extends Controller
     private function usesLedger(Request $request): bool
     {
         return in_array(ImmigrationServices::find($request->input('service'))['key'], ['visa_extension', 'visa_overstaying'], true);
+    }
+
+    /**
+     * Whether this save would begin a new file in a retired service (ImmigrationServices::RETIRED). Saving one
+     * of its files already on record is still allowed.
+     */
+    private function startsRetiredCase(Request $request, ?ImmigrationClient $client = null): bool
+    {
+        $service = ImmigrationServices::find($request->input('service'));
+        $type = ImmigrationPetition::typeFor($service['key']);
+
+        if ($service['startable'] || $type === null) {
+            return false;
+        }
+
+        return $client === null || ! $this->petitionCase($client, $type, $this->caseId($request))->exists;
     }
 
     /** The client's 13(A) case of a type in progress, or a new one. */

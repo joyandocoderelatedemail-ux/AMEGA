@@ -49,6 +49,6 @@ class ImmigrationQuotationItem extends Model
     /** A line for a service the counter runs can open that service's file. */
     public function opensFile(): bool
     {
-        return filled($this->service_key) && collect(ImmigrationServices::all())->contains(fn (array $s) => $s['key'] === $this->service_key && $s['available']);
+        return filled($this->service_key) && collect(ImmigrationServices::all())->contains(fn (array $s) => $s['key'] === $this->service_key && $s['startable']);
     }
 }

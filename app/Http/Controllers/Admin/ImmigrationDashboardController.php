@@ -32,7 +32,9 @@ class ImmigrationDashboardController extends Controller
         $kindByService = collect(ImmigrationCases::kinds())->mapWithKeys(fn (array $kind, string $key) => [$kind['service'] => $key]);
 
         // One card per service, showing what is open on it; one not built yet shows as coming soon.
+        // A retired service has no card: its old files are on the Cases list.
         $services = collect(ImmigrationServices::all())
+            ->reject(fn (array $service) => $service['available'] && ! $service['startable'])
             ->map(function (array $service) use ($kindByService, $activeByKind, $attentionCount, $heldExtensions): array {
                 if (! $service['available']) {
                     return ['label' => $service['label'], 'icon' => $service['icon'], 'color' => $service['color'], 'soon' => true, 'count' => 0, 'unit' => '', 'url' => null];

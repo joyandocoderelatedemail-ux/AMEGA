@@ -53,7 +53,11 @@ class ImmigrationPricingSeeder extends Seeder
                     ],
                     [
                         'price' => $tier['price'],
-                        'processing_time' => $tier['processing_time'] ?? ($processType === 'express' ? '1 day' : '7-10 working days'),
+                        'processing_time' => $tier['processing_time'] ?? match ($processType) {
+                            'express' => '1 day',
+                            'half' => '2-3 working days',
+                            default => '7-10 working days',
+                        },
                         'needs_review' => $tier['needs_review'] ?? false,
                         'is_active' => $tier['is_active'] ?? true,
                         'sort_order' => $index + 1,
@@ -119,6 +123,19 @@ class ImmigrationPricingSeeder extends Seeder
                     ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal', 'price' => 8500, 'needs_review' => true, 'is_active' => false],
                     ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal, visa expired', 'price' => 9500, 'needs_review' => true, 'is_active' => false],
 
+                    // Half processing (2-3 working days) - cash, from the December 2026 rate sheet
+                    ['extension_label' => '1st Extension', 'duration_label' => '29 days', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'Visa waiver on arrival', 'price' => 3800],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'Valid ACR I-Card', 'price' => 4100],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'Valid ACR I-Card', 'price' => 3600],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card', 'price' => 8100],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card', 'price' => 7600],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal', 'price' => 7300],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal', 'price' => 6800],
+                    ['extension_label' => '3rd Extension', 'duration_label' => '2 months', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 3600],
+                    ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 3100],
+                    ['extension_label' => '3rd Extension', 'duration_label' => '2 months', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal', 'price' => 6800],
+                    ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal', 'price' => 6300],
+
                     // 1st Extension - card
                     ['extension_label' => '1st Extension', 'duration_label' => '29 days', 'process_type' => 'regular', 'payment_method' => 'card', 'condition_notes' => 'Visa waiver', 'price' => 3048],
                     ['extension_label' => '1st Extension', 'duration_label' => '29 days', 'process_type' => 'express', 'payment_method' => 'card', 'condition_notes' => 'Visa waiver', 'price' => 5284],
@@ -177,6 +194,8 @@ class ImmigrationPricingSeeder extends Seeder
                     ['duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 6290],
                     ['duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Visa already expired', 'price' => 7300],
                     ['duration_label' => '1 month', 'process_type' => 'regular', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 3640],
+                    ['duration_label' => '2 months', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 5000],
+                    ['duration_label' => '1 month', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 4500],
                     ['duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 5790],
                     ['duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Visa already expired', 'price' => 6800],
                 ],

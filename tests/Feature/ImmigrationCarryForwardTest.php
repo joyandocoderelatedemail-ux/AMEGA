@@ -24,7 +24,6 @@ function carryClient(string $last = 'Smith'): ImmigrationClient
 const CARRY_MARKERS = [
     '13a_spouse' => ['spouse', 'passport_place'],
     '13a_permanent' => ['permanent', 'passport_place'],
-    'permanent_13a_series' => ['renewal', 'remarks'],
     'dual_citizenship' => ['dual', 'father_name'],
     'visa_downgrading' => ['downgrade', 'company_name'],
     'ecc' => ['ecc', 'airline'],

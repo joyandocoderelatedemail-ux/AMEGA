@@ -213,6 +213,43 @@
         @endunless
     </div>
 
+    @if ($printUrl && ! $showAll)
+        {{-- Approved and unchanged: say so on every step, so the agent need not walk to the last step to find the forms. --}}
+        <div data-print-ready x-show="! changed && step !== {{ $saveStep }}" x-cloak
+             class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3 min-w-0">
+                <span class="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                </span>
+                <div class="min-w-0">
+                    <p class="text-sm font-bold text-emerald-900">Approved: the filled forms are ready to print</p>
+                    <p class="text-xs text-emerald-800 mt-0.5">Print them now, or open the list of every filled form. {{ ($approvalLocked ?? false) ? 'Its details are locked, so they print as approved.' : 'Changing anything sends the file back for approval.' }}</p>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" @click="step = {{ $saveStep }}"
+                        class="h-9 px-4 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold text-xs hover:bg-emerald-100 inline-flex items-center gap-2">
+                    <i data-lucide="files" class="w-4 h-4"></i>
+                    All filled forms
+                </button>
+                <a href="{{ $printUrl }}"
+                   class="h-9 px-4 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 inline-flex items-center gap-2 shadow-sm">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    Print {{ match (true) {
+                        $isOverstay => 'request',
+                        $isRestamping => 'IRD form',
+                        $petitionType === 'renewal' => 'renewal form',
+                        $petitionType === 'dual' => 'petition',
+                        $petitionType === 'downgrade' => 'letter',
+                        $petitionType === 'ecc' => 'ECC form',
+                        (bool) $petitionType => 'CGAF',
+                        default => 'client sheet',
+                    } }}
+                </a>
+            </div>
+        </div>
+    @endif
+
     @if ($errors->any())
         <div class="rounded-2xl bg-rose-50 border border-rose-200 p-4">
             <p class="text-xs font-bold text-rose-800 mb-1">Please correct the following:</p>
@@ -553,11 +590,23 @@
             <div class="text-xs">
                 <span class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Processing</span>
                 <div class="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
-                    {{-- Auto follows the visa status; an expired visa can only go express --}}
-                    <template x-for="option in ['auto', 'regular', 'express']" :key="option">
-                        <button type="button" @click="processing = option" :disabled="option === 'regular' && status === 'expired'"
+                    {{-- Auto follows the visa status. Half is 2-3 working days. An expired visa goes express only; one with an I-Card goes half or express. --}}
+                    <template x-for="option in ['auto', 'regular', 'half', 'express']" :key="option">
+                        <button type="button" @click="processing = option" :disabled="!processAllowed(option)"
+                                :title="option === 'half' ? '2-3 working days' : null"
                                 class="px-3 py-1 rounded-md text-[11px] font-bold capitalize transition-colors"
-                                :class="[processing === option ? 'bg-primary text-white' : 'text-dark/60 hover:text-dark', option === 'regular' && status === 'expired' ? 'opacity-40 cursor-not-allowed' : '']" x-text="option"></button>
+                                :class="[processing === option ? 'bg-primary text-white' : 'text-dark/60 hover:text-dark', processAllowed(option) ? '' : 'opacity-40 cursor-not-allowed']" x-text="option"></button>
+                    </template>
+                </div>
+            </div>
+            <div class="text-xs">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">ACR I-Card (2nd extension on)</span>
+                <div class="inline-flex rounded-lg border border-gray-200 bg-white p-0.5" role="radiogroup" aria-label="ACR I-Card with the extension">
+                    {{-- None: the client holds a valid I-Card. New or Renewal prices the extension with the card, express. --}}
+                    <template x-for="option in [['none', 'None'], ['new', 'New'], ['renewal', 'Renewal']]" :key="option[0]">
+                        <button type="button" @click="icard = option[0]" role="radio" :aria-checked="icard === option[0]"
+                                class="px-3 py-1 rounded-md text-[11px] font-bold transition-colors"
+                                :class="icard === option[0] ? 'bg-primary text-white' : 'text-dark/60 hover:text-dark'" x-text="option[1]"></button>
                     </template>
                 </div>
             </div>
@@ -587,7 +636,7 @@
                 </span>
             </div>
             <p class="text-[11px] text-dark/50 w-full">
-                A new row fills its Estimated Cost and Details from the price list once you enter its date, and gets the next SOA / OR # (SOA-YYYY-0001) when it is saved. Processing on Auto follows the visa status; pick Express when the client asks for it on a valid visa. It assumes the standard rate (valid ACR I-Card, no I-Card add-on); type over it whenever the client's transaction is different. A.R. Balance (cost less paid) and Total Amount (paid less refund) work themselves out.
+                A new row fills its Estimated Cost and Details from the price list once you enter its date, and gets the next SOA / OR # (SOA-YYYY-0001) when it is saved. Processing on Auto follows the visa status; pick Half (2-3 working days) or Express when the client asks for it on a valid visa. Half is priced for cash only. Pick New or Renewal under ACR I-Card when the client gets the card with this extension (2nd extension onwards, express); None means they hold a valid card. Type over the cost whenever the client's transaction is different. A.R. Balance (cost less paid) and Total Amount (paid less refund) work themselves out.
             </p>
         </div>
 
@@ -643,6 +692,7 @@
                                                 x-text="'Use ₱' + money(rate({{ $sequence }}).price)"></button>
                                     </p>
                                 </template>
+                                <p x-show="missingRate({{ $sequence }})" style="display: none" class="mt-1 text-[10px] leading-tight font-semibold text-amber-700">No rate on the price list for these choices: type the cost.</p>
                             </td>
                             {{-- Recorded by the cashier, never typed here --}}
                             <td class="py-1.5 px-2 pt-3 w-28 text-xs font-semibold tabular-nums whitespace-nowrap text-emerald-700"
@@ -715,13 +765,18 @@
         // stays editable; once typed over, it is left alone.
         function ledgerRates(config) {
             const ordinal = (n) => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
-            const addOn = /no valid|needs renewal|plus i-card/i;
+            // What a rate's condition says about the ACR I-Card: a new card, a renewed one, or none
+            // (the price list words it "No valid ACR I-Card" / "Plus I-Card NEW" and "I-Card needs renewal" / "Plus I-Card RENEWAL").
+            const icardOf = (condition) => /no valid acr|i-card new/i.test(condition) ? 'new'
+                : (/needs renewal|i-card renewal/i.test(condition) ? 'renewal' : 'none');
+            const icardText = { new: ' + I-Card new', renewal: ' + I-Card renewal' };
 
             return {
                 rates: config.rates,
                 rows: config.rows,
                 payment: 'cash',
                 processing: 'auto',
+                icard: 'none',
                 duration: '2 months',
                 expiry: '',
                 expired: false,
@@ -738,7 +793,7 @@
                     expiredInput?.addEventListener('change', read);
 
                     // A change to what the price depends on re-prices the rows still on the suggestion.
-                    this.$watch(() => [this.status, this.payment, this.duration, this.processing], () => this.refresh());
+                    this.$watch(() => [this.status, this.payment, this.duration, this.processing, this.icard], () => this.refresh());
                 },
 
                 get status() {
@@ -748,23 +803,47 @@
                     return days < 0 ? 'expired' : (days < 8 ? 'express' : 'regular');
                 },
 
+                // The I-Card goes with the 2nd extension onwards (the 1st is the 29-day waiver), always express.
+                icardFor(n) {
+                    return n === 1 ? 'none' : this.icard;
+                },
+
+                // Whether a processing choice can apply: an expired visa goes express only, an I-Card has no regular rate.
+                processAllowed(option) {
+                    if (this.status === 'expired') return option === 'auto' || option === 'express';
+                    return !(option === 'regular' && this.icard !== 'none');
+                },
+
+                // The processing a row is priced at. Auto follows the visa status (express under 8 days); staff may
+                // pick half or express on a valid visa. Expired is always express; with an I-Card, half or express.
+                processFor(n) {
+                    if (this.status === 'expired') return 'express';
+                    const icard = this.icardFor(n) !== 'none';
+                    if (this.processing === 'auto') return this.status === 'regular' && !icard ? 'regular' : 'express';
+                    return this.processing === 'regular' && icard ? 'express' : this.processing;
+                },
+
                 rate(n) {
                     const expired = this.status === 'expired';
-                    // Staff may choose express on a valid visa (or regular when under 8 days); expired stays express.
-                    const process = expired ? 'express'
-                        : (this.processing === 'auto' ? (this.status === 'regular' ? 'regular' : 'express') : this.processing);
+                    const icard = this.icardFor(n);
+                    const process = this.processFor(n);
                     const matches = this.rates.filter((rate) => rate.extension === ordinal(n) + ' Extension'
                         && rate.payment === this.payment
                         && rate.process === process
                         && (n === 1 || rate.duration === this.duration)
                         && /expired/i.test(rate.condition) === expired
-                        && !addOn.test(rate.condition));
+                        && icardOf(rate.condition) === icard);
                     return matches[0] || null;
                 },
 
                 label(n) {
                     const rate = this.rate(n);
-                    return rate ? [rate.extension, rate.duration, rate.process, rate.payment].join(' · ') : '';
+                    return rate ? [rate.extension + (icardText[this.icardFor(n)] || ''), rate.duration, rate.process, rate.payment].join(' · ') : '';
+                },
+
+                // The price list has no rate for this row's choices (e.g. Half by card): the cost is typed in.
+                missingRate(n) {
+                    return this.rows[n].active && !this.rows[n].manual && !this.rows[n].saved && !this.rate(n);
                 },
 
                 // A row comes alive when its date is entered: it takes the suggested price.
@@ -788,7 +867,11 @@
                 apply(n) {
                     const rate = this.rate(n);
                     this.rows[n].cost = rate ? String(rate.price) : '';
-                    if (rate && !this.rows[n].details) this.rows[n].details = rate.extension + ', ' + rate.duration + ' (' + rate.process + ')';
+                    // The details follow the price until someone types their own.
+                    const details = this.rows[n].details;
+                    if (rate && (!details || details === this.rows[n].autoDetails)) {
+                        this.rows[n].details = this.rows[n].autoDetails = rate.extension + (icardText[this.icardFor(n)] || '') + ', ' + rate.duration + ' (' + rate.process + ')';
+                    }
                 },
 
                 refresh() {

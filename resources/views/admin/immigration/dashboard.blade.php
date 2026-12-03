@@ -146,10 +146,10 @@
         @include('admin.immigration._call-list', [
             'id' => 'acr-expiries',
             'title' => 'ACR I-Cards Expiring',
-            'intro' => 'Cards expiring in the next 60 days, or expired in the last 180, with no renewal under way. Offer the ACR I-Card renewal.',
+            'intro' => 'Cards expiring in the next 60 days, or expired in the last 180, with no renewal under way. Offer the I-Card renewal with the Visa Extension.',
             'empty' => 'No ACR I-Card on file expires in the next 60 days.',
             'rows' => $acrExpiries,
-            'action' => 'Start renewal',
+            'action' => 'Renew with extension',
         ])
     </div>
 

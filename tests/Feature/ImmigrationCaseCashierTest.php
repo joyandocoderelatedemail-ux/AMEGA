@@ -80,12 +80,14 @@ test('a case with no fee cannot go to the BI: the agent is told to enter the fee
         ->assertSessionHas('error', fn (string $m) => str_contains($m, 'no fee yet'));
 });
 
-test('an ACR I-Card renewal goes through the cashier too: no BI filing before a payment', function () {
+test('an ACR I-Card renewal on file goes through the cashier too: no BI filing before a payment', function () {
     Notification::fake();
     $admin = User::factory()->create(['role' => 'admin']);
     $agent = User::factory()->create(['role' => 'agent', 'allowed_pages' => ['immigration']]);
     $cashier = User::factory()->create(['role' => 'cashier']);
     $sheet = ImmigrationClient::create(['last_name' => 'Kim', 'given_name' => 'Minjun', 'passport_number' => 'M123456']);
+    // The service is retired, so the renewal is one already on file.
+    ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'renewal', 'details' => []]);
 
     $this->actingAs($agent)->put(route('admin.client-sheets.update', $sheet), [
         'service' => 'permanent_13a_series', 'last_name' => 'Kim', 'given_name' => 'Minjun', 'acknowledgement_required' => 1, 'acknowledged' => 1, 'then' => 'stay',

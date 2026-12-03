@@ -1007,3 +1007,17 @@ function cashierPays(ImmigrationClientExtension $row, float $amount): void
     app(ImmigrationExtensionPaymentRecorder::class)
         ->record($row->fresh(), ['amount' => $amount, 'method' => 'cash'], User::factory()->create(['role' => 'cashier']));
 }
+
+test('the Visa Extension ledger offers an ACR I-Card choice that prices from the I-Card rates', function () {
+    $this->seed(ImmigrationPricingSeeder::class);
+    $sheet = ImmigrationClient::create(['last_name' => 'Kim', 'given_name' => 'Minjun', 'passport_number' => 'M123456']);
+
+    $html = $this->actingAs(admin())->get(route('admin.client-sheets.edit', $sheet))->assertOk()
+        ->assertSee('ACR I-Card (2nd extension on)')->assertSee('aria-label="ACR I-Card with the extension"', false)
+        ->assertSee("['none', 'None'], ['new', 'New'], ['renewal', 'Renewal']", false)
+        ->assertSee("['auto', 'regular', 'half', 'express']", false)
+        ->getContent();
+
+    // The ledger carries the I-Card rates (both wordings on the price list) for the toggle to pick.
+    expect($html)->toContain('I-Card needs renewal')->toContain('Plus I-Card NEW')->toContain('No valid ACR I-Card');
+});

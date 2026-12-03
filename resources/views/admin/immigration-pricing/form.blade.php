@@ -46,6 +46,7 @@
         <select name="process_type" required
                 class="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 text-dark text-sm focus:outline-none focus:ring-2 focus:ring-primary">
             <option value="regular" {{ old('process_type', $tier->process_type ?? 'regular') === 'regular' ? 'selected' : '' }}>Regular</option>
+            <option value="half" {{ old('process_type', $tier->process_type ?? '') === 'half' ? 'selected' : '' }}>Half (2-3 working days)</option>
             <option value="express" {{ old('process_type', $tier->process_type ?? '') === 'express' ? 'selected' : '' }}>Express</option>
         </select>
     </div>

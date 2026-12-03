@@ -372,3 +372,17 @@ test('the agent preview has the Notice button beside the status, as the file doe
     $this->actingAs($agent)->get(spEdit($case, ['preview' => 1]))->assertOk()
         ->assertSeeInOrder(['<select name="status"', '<span>Notice</span>'], false);
 });
+
+test('an approved file says on every step that it is ready to print; a waiting or returned one does not', function () {
+    $agent = spAgent();
+    $approved = spCase($agent);
+
+    $this->actingAs($agent)->get(spEdit($approved))->assertOk()
+        ->assertSee('data-print-ready', false)->assertSee('Approved: the filled forms are ready to print')
+        ->assertSee('Print ECC form')->assertSee('All filled forms')
+        ->assertSee(e(route('admin.client-sheets.petition-form', ['clientSheet' => $approved->immigration_client_id, 'type' => 'ecc', 'case' => $approved->id, 'autoprint' => 1])), false);
+
+    foreach ([spCase($agent, ['approval_status' => 'pending']), spCase($agent, ['approval_status' => 'returned', 'review_note' => 'Fix'])] as $held) {
+        $this->actingAs($agent)->get(spEdit($held))->assertOk()->assertDontSee('data-print-ready', false);
+    }
+});

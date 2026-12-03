@@ -255,7 +255,7 @@ class ImmigrationQuotationController extends Controller
     /** The services and BI rates the form offers. */
     private function formData(): array
     {
-        $services = collect(ImmigrationServices::all())->where('available', true)->map(fn (array $s) => ['key' => $s['key'], 'label' => $s['label']])->values();
+        $services = collect(ImmigrationServices::startable())->map(fn (array $s) => ['key' => $s['key'], 'label' => $s['label']])->values();
 
         $rates = ImmigrationPricingTier::with('category:id,slug,name')
             ->where('is_active', true)
@@ -279,7 +279,7 @@ class ImmigrationQuotationController extends Controller
      */
     private function validated(Request $request, ?ImmigrationQuotation $quotation = null): array
     {
-        $serviceKeys = collect(ImmigrationServices::all())->where('available', true)->pluck('key')->all();
+        $serviceKeys = collect(ImmigrationServices::startable())->pluck('key')->all();
 
         $data = $request->validate([
             'immigration_client_id' => ['nullable', 'integer', Rule::exists('immigration_clients', 'id')],

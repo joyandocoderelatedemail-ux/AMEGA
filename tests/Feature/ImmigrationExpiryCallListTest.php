@@ -64,11 +64,10 @@ test('the ACR list takes the latest card date on file and leaves out cards being
 
     $this->actingAs($admin)->get(route('admin.immigration.dashboard'))->assertOk()
         ->assertSee('ACR I-Cards Expiring')
-        ->assertSeeInOrder(['Profilecard', 'Expired 10 days ago', 'Casecard', 'ACR E1234567', 'In 20 days', 'Start renewal'])
-        ->assertSee('href="'.e(ImmigrationServices::folderUrl($fromCase, 'permanent_13a_series')).'"', false)
-        // Their cases are open, so their names show under Open Transactions; not as cards to renew.
-        ->assertDontSee('href="'.e(ImmigrationServices::folderUrl($later, 'permanent_13a_series')).'"', false)
-        ->assertDontSee('href="'.e(ImmigrationServices::folderUrl($renewing, 'permanent_13a_series')).'"', false);
+        ->assertSeeInOrder(['Profilecard', 'Expired 10 days ago', 'Casecard', 'ACR E1234567', 'In 20 days', 'Renew with extension'])
+        // ACR I-Card Renewal is retired: the card is renewed with the Visa Extension, so the row opens the folder there.
+        ->assertSee('href="'.e(ImmigrationServices::folderUrl($fromCase)).'"', false)
+        ->assertDontSee('href="'.e(ImmigrationServices::folderUrl($fromCase, 'permanent_13a_series')).'"', false);
 });
 
 test('the call lists show an empty state when nothing is running out', function () {

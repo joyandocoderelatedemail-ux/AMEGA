@@ -52,8 +52,40 @@ test('the three 13(A) services are open in the services menu', function (string 
 })->with([
     ['13a_spouse', 'New 13/A Spouse Visa File'],
     ['13a_permanent', 'New SEC 13/A Permanent File'],
-    ['permanent_13a_series', 'New ACR I-Card Renewal File'],
 ]);
+
+test('ACR I-Card Renewal is retired: no new file is started, but a renewal on file still opens and saves', function () {
+    $service = ImmigrationServices::find('permanent_13a_series');
+    expect($service['available'])->toBeTrue()->and($service['startable'])->toBeFalse()->and($service['url'])->toBeNull()
+        ->and(collect(ImmigrationServices::startable())->pluck('key'))->not->toContain('permanent_13a_series')
+        ->and(ImmigrationServices::findStartable('permanent_13a_series')['key'])->toBe('visa_extension');
+
+    $officer = petitionOfficer();
+    $this->actingAs($officer)->get(route('admin.immigration.dashboard'))->assertOk()->assertDontSee('ACR I-Card Renewal');
+    $this->actingAs($officer)->get(route('admin.client-sheets.applications', ['service' => 'permanent_13a_series']))->assertOk()
+        ->assertDontSee('New ACR I-Card Renewal');
+    $this->actingAs($officer)->get(route('admin.client-sheets.start', ['service' => 'permanent_13a_series']))->assertOk()
+        ->assertDontSee('New ACR I-Card Renewal File');
+
+    // A folder with no renewal: opening the service goes back to the folder, and saving one is refused.
+    $sheet = petitionSheet();
+    $this->actingAs($officer)->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series']))
+        ->assertRedirect(ImmigrationServices::folderUrl($sheet))->assertSessionHas('error', fn (string $m) => str_contains($m, 'no longer started'));
+    $this->actingAs($officer)->put(route('admin.client-sheets.update', $sheet), petitionPayload($sheet, 'permanent_13a_series', ['details' => ['acr_number' => 'E1']]))
+        ->assertSessionHas('error', fn (string $m) => str_contains($m, 'no longer started'));
+    $this->actingAs($officer)->post(route('admin.client-sheets.store'), ['service' => 'permanent_13a_series', 'last_name' => 'New', 'given_name' => 'Client', 'petition' => ['details' => []]])
+        ->assertSessionHas('error', fn (string $m) => str_contains($m, 'no longer started'));
+    expect($sheet->petitions()->where('type', 'renewal')->exists())->toBeFalse()
+        ->and(ImmigrationClient::where('last_name', 'New')->exists())->toBeFalse();
+
+    // A renewal already on file opens and saves as before.
+    $case = ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'renewal', 'details' => []]);
+    $this->actingAs($officer)->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series', 'case' => $case->id]))
+        ->assertOk()->assertSee('ACR I-Card renewal form');
+    $this->actingAs($officer)->put(route('admin.client-sheets.update', $sheet), petitionPayload($sheet, 'permanent_13a_series', ['details' => ['acr_number' => 'E777']]) + ['case_id' => $case->id])
+        ->assertSessionHasNoErrors()->assertSessionMissing('error');
+    expect($case->fresh()->detail('acr_number'))->toBe('E777');
+});
 
 test('a probationary folder shows the 13(A) steps and no ledger', function () {
     $sheet = petitionSheet();
@@ -64,6 +96,7 @@ test('a probationary folder shows the 13(A) steps and no ledger', function () {
         ->assertDontSee('Extension Ledger')
         ->assertSee('Immigrant visa CGAF')->assertSee('New case: saved when you save the folder');
 
+    ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'renewal', 'details' => []]);
     $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series']))
         ->assertOk()->assertSee('ACR I-Card Renewal')->assertDontSee('Petitioner &amp; ACR', false)->assertSee('ACR I-Card renewal form');
 });
@@ -102,6 +135,7 @@ test('saving a probationary case keeps its details, checklist and files, and lea
 
 test('each 13(A) type keeps its own case', function () {
     $sheet = petitionSheet();
+    ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'renewal', 'details' => []]);
 
     $this->actingAs(petitionOfficer())->put(route('admin.client-sheets.update', $sheet), petitionPayload($sheet, '13a_spouse', ['details' => ['present_status' => '9A']]));
     $this->actingAs(petitionOfficer())->put(route('admin.client-sheets.update', $sheet), petitionPayload($sheet, 'permanent_13a_series', ['details' => ['transactions' => ['renewal'], 'acr_number' => 'E123456789']]));
@@ -230,33 +264,6 @@ test('save and print opens the service form, not the client information sheet', 
 
     $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => '13a_spouse']))
         ->assertSee('Save &amp; print CGAF', false)->assertSee('Client information sheet')->assertDontSee('Print last saved');
-});
-
-test('a new ACR I-Card renewal file opens on an Overview, step 0, with who can apply and how', function () {
-    $sheet = ImmigrationClient::create(['last_name' => 'Smith', 'given_name' => 'John', 'passport_number' => 'GB1234567']);
-
-    $html = $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series']))->assertOk()
-        ->assertSee('Overview')->assertSee('Who can apply?')
-        ->assertSee('All foreign nationals who are existing ACR I-card holders whose basis of renewal is any of the following:')
-        ->assertSee('Expiration of the one (1) year validity of the card;')
-        ->assertSee('Re-registration of alien upon reaching the age of 14;')
-        ->assertSee('Change of visa status;')
-        ->assertSee('Replacement of ACR as required under the Alien Registration Act of 1950, as amended.')
-        ->assertSee('How to apply?')->assertSee('Secure and fill out an application form and attach required documents.')
-        ->assertSee('Check the database for any derogatory record.')
-        ->assertSee('Present claim stub and identification (ID) card.')
-        ->getContent();
-
-    expect($html)->toMatch('/step: 0, first: 0, last: \d+/')
-        ->and(substr_count($html, 'class="w-6 h-6 rounded-full bg-primary/10'))->toBe(8);
-
-    // Once the case is started the file opens on step 1; the overview stays one click back.
-    $this->actingAs(petitionOfficer())->put(route('admin.client-sheets.update', $sheet), [
-        'service' => 'permanent_13a_series', 'last_name' => 'Smith', 'given_name' => 'John',
-        'petition' => ['details' => ['acr_number' => 'E123']],
-    ])->assertSessionHasNoErrors();
-    expect($this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series']))->getContent())
-        ->toMatch('/step: 1, first: 0, last: \d+/');
 });
 
 test('a new 13/A Spouse Visa file opens on an Overview, step 0, with who can apply and how', function () {
@@ -469,7 +476,7 @@ test('a folder opened for a registered client is filled from their profile where
     $sheet = petitionSheet();
     $sheet->update(['user_id' => $client->id, 'address' => '12 Rizal St']);
 
-    $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series']))->assertOk()
+    $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => '13a_permanent']))->assertOk()
         ->assertSee('value="SSRN-7788"', false)
         ->assertSee('value="Paul"', false)
         ->assertSee('value="2031-05-01"', false)
@@ -481,13 +488,13 @@ test('a folder opened for a registered client is filled from their profile where
     expect($sheet->fresh()->ssrn)->toBeNull();
 
     // An approved case is left as it was approved.
-    $approved = ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'renewal', 'details' => ['transactions' => ['renewal']]]);
+    $approved = ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'permanent', 'details' => ['petitioner_last' => 'Santos']]);
     $approved->forceFill(['approval_status' => 'approved'])->save();
-    $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series', 'case' => $approved->id]))->assertOk()
+    $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => '13a_permanent', 'case' => $approved->id]))->assertOk()
         ->assertDontSee('value="E998877"', false)
         ->assertSee('value="SSRN-7788"', false);
 
     // Starting a new folder from the registered client fills it too.
-    $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.create', ['client' => $client->id, 'service' => 'permanent_13a_series']))->assertOk()
+    $this->actingAs(petitionOfficer())->get(route('admin.client-sheets.create', ['client' => $client->id, 'service' => '13a_permanent']))->assertOk()
         ->assertSee('value="SSRN-7788"', false)->assertSee('value="E998877"', false)->assertSee('5 Mabini St, Angeles City');
 });

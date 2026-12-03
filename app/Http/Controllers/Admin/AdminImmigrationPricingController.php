@@ -119,7 +119,7 @@ class AdminImmigrationPricingController extends Controller
             'immigration_category_id' => 'required|exists:immigration_categories,id',
             'extension_label' => 'nullable|string|max:255',
             'duration_label' => 'nullable|string|max:255',
-            'process_type' => 'required|in:regular,express',
+            'process_type' => 'required|in:regular,half,express',
             'payment_method' => 'required|in:cash,card',
             'condition_notes' => 'nullable|string|max:255',
             'price' => 'required|numeric|min:0',

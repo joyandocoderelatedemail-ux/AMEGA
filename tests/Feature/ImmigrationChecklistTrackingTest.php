@@ -71,6 +71,8 @@ test('the case form offers the dependents and renewal controls, and saves them',
         ->assertDontSee('Joined by unmarried children under 21')->assertDontSee('Each dependent: duly accomplished CGAF (BI Form CGAF-001-Rev 1)');
     $this->actingAs($officer)->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'dual_citizenship']))->assertOk()
         ->assertSee('Joined by a dependent child')->assertSee('A dependent child is a registered alien');
+    // ACR I-Card Renewal is retired: only a renewal already on file opens.
+    ImmigrationPetition::create(['immigration_client_id' => $sheet->id, 'type' => 'renewal', 'details' => []]);
     $this->actingAs($officer)->get(route('admin.client-sheets.edit', ['client_sheet' => $sheet->id, 'service' => 'permanent_13a_series']))->assertOk()
         ->assertSee('What is the renewal for?')->assertSee('name="petition[details][renewal_category]"', false)
         ->assertSee('Student Visa')->assertSee('Re-registration of a dependent: two (2) pieces of 2x2 colored photograph');

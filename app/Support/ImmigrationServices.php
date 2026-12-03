@@ -25,6 +25,12 @@ class ImmigrationServices
     /** Where AMEGA's clients sign and swear their letters. */
     public const SIGNING_CITY = 'Angeles';
 
+    /**
+     * Services no longer started at the counter. Their files already saved still open from the Cases list,
+     * but no new file is begun: the ACR I-Card is now renewed with the Visa Extension (the "+ I-Card renewal" rates).
+     */
+    public const RETIRED = ['permanent_13a_series'];
+
     /** The service a new client sheet is for when none is named. */
     public const DEFAULT = 'visa_extension';
 
@@ -90,6 +96,7 @@ class ImmigrationServices
         return array_map(function (array $service) use ($pages) {
             [$key, $label, $icon, $color] = $service;
             $available = isset($pages[$key]);
+            $startable = $available && ! in_array($key, self::RETIRED, true);
 
             return [
                 'key' => $key,
@@ -97,11 +104,13 @@ class ImmigrationServices
                 'icon' => $icon,
                 'color' => $color,
                 'available' => $available,
+                // Available but retired: its old files open, a new one is not started.
+                'startable' => $startable,
                 'note' => $pages[$key]['note'] ?? 'Coming soon',
                 'title' => 'New '.$label.' File',
                 'blurb' => $pages[$key]['blurb'] ?? 'Coming soon.',
                 // Like the visa counter's menu, choosing a service opens a new file for it.
-                'url' => $available ? route('admin.client-sheets.applications', ['service' => $key]) : null,
+                'url' => $startable ? route('admin.client-sheets.applications', ['service' => $key]) : null,
             ];
         }, $services);
     }
@@ -132,5 +141,19 @@ class ImmigrationServices
         $service = $services->get((string) $key);
 
         return $service && $service['available'] ? $service : $services->get(self::DEFAULT);
+    }
+
+    /** A service a new file may be started in, by key; a retired or unknown one falls back to the default. */
+    public static function findStartable(?string $key): array
+    {
+        $service = self::find($key);
+
+        return $service['startable'] ? $service : self::find(self::DEFAULT);
+    }
+
+    /** @return list<array<string, mixed>> The services a new file may be started in. */
+    public static function startable(): array
+    {
+        return array_values(array_filter(self::all(), fn (array $service) => $service['startable']));
     }
 }

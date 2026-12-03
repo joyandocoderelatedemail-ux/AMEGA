@@ -100,7 +100,8 @@ class ImmigrationExpiries
                     'tone' => self::tone($days),
                     'when' => self::when($days, 'Expired'),
                     'acr' => $acr,
-                    'url' => ImmigrationServices::folderUrl($folder, 'permanent_13a_series'),
+                    // The I-Card is renewed with the Visa Extension now, so the reminder opens the folder there.
+                    'url' => ImmigrationServices::folderUrl($folder),
                 ];
             })
             ->filter(fn (?array $row) => $row !== null && $row['date']->between($from, $until))

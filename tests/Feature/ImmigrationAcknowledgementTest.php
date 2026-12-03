@@ -19,7 +19,7 @@ test('every Immigration service\'s requirements step has the Print acknowledgmen
 
     $this->actingAs($admin)->get(route('admin.client-sheets.edit', ['client_sheet' => $folder, 'service' => $service]))->assertOk()
         ->assertSee('Print acknowledgment')->assertSee('data-service="'.$service.'"', false);
-})->with(['visa_extension', 'ecc', 'permanent_13a_series', 're_stamping_amendment', '13a_spouse', '13a_permanent', 'dual_citizenship', 'visa_downgrading', 'visa_overstaying']);
+})->with(['visa_extension', 'ecc', 're_stamping_amendment', '13a_spouse', '13a_permanent', 'dual_citizenship', 'visa_downgrading', 'visa_overstaying']);
 
 test('the acknowledgement lists what is ticked on screen, for the client to sign', function () {
     $admin = User::factory()->create(['role' => 'admin', 'name' => 'Ana Staff']);
