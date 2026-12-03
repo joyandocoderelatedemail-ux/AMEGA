@@ -37,7 +37,11 @@ class AdminUserController extends Controller
      */
     public function index(Request $request)
     {
-        $query = User::where('role', 'client')->with('corporateAccount')->latest();
+        // A to Z by last name, then first name. An older account with no last name sorts by its full name.
+        $query = User::where('role', 'client')->with('corporateAccount')
+            ->orderByRaw("COALESCE(NULLIF(TRIM(last_name), ''), name)")
+            ->orderBy('first_name')
+            ->orderBy('id');
 
         if ($request->filled('category')) {
             $query->where('account_category', $request->input('category'));
