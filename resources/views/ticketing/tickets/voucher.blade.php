@@ -368,7 +368,8 @@
                         <dd>{{ $ticket->airline_pnr }}</dd>
                     </div>
                 @endif
-                @if ($ticket->flight_number)
+                {{-- A multi-city trip lists each segment's flight in the legs table below. --}}
+                @if ($ticket->flight_number && $segments->isEmpty())
                     <div>
                         <dt>Departing flight</dt>
                         <dd>
@@ -405,6 +406,8 @@
                         <th>From</th>
                         <th>To</th>
                         <th class="num">Date</th>
+                        <th>Flight</th>
+                        <th>Departs &ndash; Arrives</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -414,6 +417,8 @@
                             <td>{{ $segment['from'] ?? '—' }}</td>
                             <td>{{ $segment['to'] ?? '—' }}</td>
                             <td class="num">{{ $segment['date']?->format('M j, Y') ?? '—' }}</td>
+                            <td>{{ $segment['flight'] ?? '—' }}</td>
+                            <td>{{ $segment['departs'] ?? '—' }}@if ($segment['arrives'] ?? null) &ndash; {{ $segment['arrives'] }}@endif</td>
                         </tr>
                     @endforeach
                 </tbody>

@@ -59,15 +59,21 @@ class BookingAgreementDrafter
             ->values();
 
         if ($legs->isNotEmpty()) {
-            // Each multi-city leg on its own row; the booked flight is the first leg.
-            $flightSegments = $legs->map(fn (array $segment, int $index): array => $leg(
-                filled($segment['date'] ?? null) ? Carbon::parse($segment['date']) : null,
-                $segment['from'] ?? null,
-                $segment['to'] ?? null,
-                $index === 0 ? $ticket->flight_number : null,
-                $index === 0 ? $ticket->departure_time : null,
-                $index === 0 ? $ticket->arrival_time : null,
-            ))->all();
+            // Each multi-city leg on its own row with its own flight (a file saved before legs had one
+            // kept the first leg's on the booking).
+            $flightSegments = $legs->map(function (array $segment, int $index) use ($leg, $ticket): array {
+                $own = filled($segment['flight_number'] ?? null) || filled($segment['departure_time'] ?? null) || filled($segment['arrival_time'] ?? null);
+                $booking = ! $own && $index === 0;
+
+                return $leg(
+                    filled($segment['date'] ?? null) ? Carbon::parse($segment['date']) : null,
+                    $segment['from'] ?? null,
+                    $segment['to'] ?? null,
+                    $booking ? $ticket->flight_number : ($segment['flight_number'] ?? null),
+                    $booking ? $ticket->departure_time : ($segment['departure_time'] ?? null),
+                    $booking ? $ticket->arrival_time : ($segment['arrival_time'] ?? null),
+                );
+            })->all();
         } else {
             $flightSegments = [$leg($ticket->departure_date, $ticket->origin, $ticket->destination, $ticket->flight_number, $ticket->departure_time, $ticket->arrival_time)];
 

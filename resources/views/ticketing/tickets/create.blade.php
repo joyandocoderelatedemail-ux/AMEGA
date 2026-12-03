@@ -866,11 +866,41 @@
 
                         <div class="space-y-2">
                             <template x-for="(seg, sidx) in formData.multi_city_segments" :key="sidx">
-                                <div class="p-3 rounded-xl bg-gray-50 border border-gray-200 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-                                    <input type="text" :name="'multi_city_segments[' + sidx + '][from]'" x-model="seg.from" placeholder="From (e.g. MNL)" :readonly="packageLock.segments" :class="packageLock.segments ? 'cursor-not-allowed !bg-gray-100 text-dark/60' : ''" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs">
-                                    <input type="text" :name="'multi_city_segments[' + sidx + '][to]'" x-model="seg.to" placeholder="To (e.g. NRT)" :readonly="packageLock.segments" :class="packageLock.segments ? 'cursor-not-allowed !bg-gray-100 text-dark/60' : ''" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs">
-                                    <input type="date" :name="'multi_city_segments[' + sidx + '][date]'" x-model="seg.date" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs">
-                                    <button type="button" x-show="!packageLock.segments" @click="removeSegment(sidx)" class="text-rose-600 hover:text-rose-800 text-xs font-bold justify-self-end">Remove</button>
+                                <div class="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
+                                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                                        <input type="text" :name="'multi_city_segments[' + sidx + '][from]'" x-model="seg.from" placeholder="From (e.g. MNL)" :readonly="packageLock.segments" :class="packageLock.segments ? 'cursor-not-allowed !bg-gray-100 text-dark/60' : ''" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs">
+                                        <input type="text" :name="'multi_city_segments[' + sidx + '][to]'" x-model="seg.to" placeholder="To (e.g. NRT)" :readonly="packageLock.segments" :class="packageLock.segments ? 'cursor-not-allowed !bg-gray-100 text-dark/60' : ''" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs">
+                                        <input type="date" :name="'multi_city_segments[' + sidx + '][date]'" x-model="seg.date" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs">
+                                        <button type="button" x-show="!packageLock.segments" @click="removeSegment(sidx)" class="text-rose-600 hover:text-rose-800 text-xs font-bold justify-self-end">Remove</button>
+                                    </div>
+                                    {{-- This segment's own flight, booked on the airline's site --}}
+                                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-start">
+                                        <span class="text-[11px] font-bold text-dark/60 uppercase tracking-wider sm:pt-2" x-text="'Flight ' + (sidx + 1)"></span>
+                                        <div>
+                                            <input type="text" :name="'multi_city_segments[' + sidx + '][flight_number]'" x-model="seg.flight_number" @input="saveDraft()" maxlength="20" placeholder="Flight No. (e.g. 5J 5054)" autocomplete="off"
+                                                   :data-error-key="'multi_city_segments.' + sidx + '.flight_number'" :class="errors['multi_city_segments.' + sidx + '.flight_number'] ? '!border-rose-400 !bg-rose-50/60' : ''" :aria-label="'Flight ' + (sidx + 1) + ' flight number'"
+                                                   class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-mono font-semibold uppercase placeholder:normal-case placeholder:font-sans">
+                                            <x-ticketing.field-error key="'multi_city_segments.' + sidx + '.flight_number'" />
+                                        </div>
+                                        <div>
+                                            <label class="flex items-center gap-2 text-[11px] font-bold text-dark/60">
+                                                <span class="w-14 shrink-0">Departs</span>
+                                                <input type="time" :name="'multi_city_segments[' + sidx + '][departure_time]'" x-model="seg.departure_time" @change="saveDraft()"
+                                                       :data-error-key="'multi_city_segments.' + sidx + '.departure_time'" :class="errors['multi_city_segments.' + sidx + '.departure_time'] ? '!border-rose-400 !bg-rose-50/60' : ''"
+                                                       class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs text-dark font-semibold">
+                                            </label>
+                                            <x-ticketing.field-error key="'multi_city_segments.' + sidx + '.departure_time'" />
+                                        </div>
+                                        <div>
+                                            <label class="flex items-center gap-2 text-[11px] font-bold text-dark/60">
+                                                <span class="w-14 shrink-0">Arrives</span>
+                                                <input type="time" :name="'multi_city_segments[' + sidx + '][arrival_time]'" x-model="seg.arrival_time" @change="saveDraft()"
+                                                       :data-error-key="'multi_city_segments.' + sidx + '.arrival_time'" :class="errors['multi_city_segments.' + sidx + '.arrival_time'] ? '!border-rose-400 !bg-rose-50/60' : ''"
+                                                       class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs text-dark font-semibold">
+                                            </label>
+                                            <x-ticketing.field-error key="'multi_city_segments.' + sidx + '.arrival_time'" />
+                                        </div>
+                                    </div>
                                 </div>
                             </template>
                         </div>
@@ -931,7 +961,8 @@
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                            <p x-show="formData.trip_type === 'multi_city'" class="text-[11px] text-dark/60">Each segment's flight no. and times are entered with the segment, under Multi-City Segments above.</p>
+                            <div x-show="formData.trip_type !== 'multi_city'" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                                 <span class="text-[11px] font-bold text-dark/60 uppercase tracking-wider sm:pb-3">Departing</span>
                                 <div>
                                     <label for="flight_number" class="block text-xs font-bold text-dark/70 mb-1">Flight No. *</label>
@@ -2077,12 +2108,23 @@
                 </div>
 
                 <!-- Booked Flight (from the fare search in Destination & Flight) -->
-                <div x-show="selectedAirline || formData.flight_number" class="p-5 rounded-2xl bg-gray-50 border border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div x-show="selectedAirline || formData.flight_number || formData.trip_type === 'multi_city'" class="p-5 rounded-2xl bg-gray-50 border border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                         <span class="text-[10px] font-bold uppercase tracking-wider text-dark/40 block">Airline</span>
                         <span class="text-xs font-bold text-dark" x-text="selectedAirline ? selectedAirline.name : 'Not chosen'"></span>
                     </div>
-                    <div>
+                    {{-- A multi-city trip: one line per segment's flight --}}
+                    <div x-show="formData.trip_type === 'multi_city'" class="sm:col-span-2 space-y-1.5">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-dark/40 block">Flights</span>
+                        <template x-for="(seg, sidx) in (formData.multi_city_segments || []).filter(s => (s.from || '').trim() || (s.to || '').trim())" :key="sidx">
+                            <div class="text-xs">
+                                <span class="font-bold text-dark" x-text="(seg.from || '?') + ' → ' + (seg.to || '?')"></span>
+                                <span class="font-mono font-bold uppercase text-dark ml-1" x-text="seg.flight_number || '—'"></span>
+                                <span x-show="seg.departure_time" class="text-[11px] text-dark/60" x-text="' · ' + time12(seg.departure_time) + (seg.arrival_time ? ' → ' + time12(seg.arrival_time) : '')"></span>
+                            </div>
+                        </template>
+                    </div>
+                    <div x-show="formData.trip_type !== 'multi_city'">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-dark/40 block">Departing</span>
                         <span class="text-xs font-bold text-dark font-mono uppercase" x-text="formData.flight_number || '—'"></span>
                         <span x-show="formData.departure_time" class="text-[11px] text-dark/60 block" x-text="time12(formData.departure_time) + (formData.arrival_time ? ' → ' + time12(formData.arrival_time) : '')"></span>
@@ -3809,7 +3851,7 @@ function bookingWizard(config) {
             }
             // A multi-city package brings its route; each leg's date is set for this booking.
             if (pkg.trip_type === 'multi_city' && Array.isArray(pkg.multi_city_segments) && pkg.multi_city_segments.length) {
-                this.formData.multi_city_segments = pkg.multi_city_segments.map(seg => ({ from: seg.from || '', to: seg.to || '', date: '' }));
+                this.formData.multi_city_segments = pkg.multi_city_segments.map(seg => ({ from: seg.from || '', to: seg.to || '', date: '', flight_number: '', departure_time: '', arrival_time: '' }));
             }
             if (pkg.baggage_allowance) {
                 this.addRestriction('Baggage: ' + pkg.baggage_allowance);
@@ -4174,7 +4216,7 @@ function bookingWizard(config) {
         },
 
         addSegment() {
-            this.formData.multi_city_segments.push({ from: '', to: '', date: '' });
+            this.formData.multi_city_segments.push({ from: '', to: '', date: '', flight_number: '', departure_time: '', arrival_time: '' });
             this.saveDraft();
         },
 
@@ -4904,9 +4946,20 @@ function bookingWizard(config) {
 
             // The flight booked on the airline's site (the voucher and reminders show it).
             if (!this.filled(f.airline_id)) errors.airline_id = 'Pick the airline.';
-            if (!this.filled(f.flight_number)) errors.flight_number = 'Enter the departing flight number.';
-            if (!f.departure_time) errors.departure_time = 'Enter the departure time.';
-            if (!f.arrival_time) errors.arrival_time = 'Enter the arrival time.';
+            if (f.trip_type === 'multi_city') {
+                // Each segment is its own flight.
+                (f.multi_city_segments || []).forEach((seg, i) => {
+                    if (!this.filled(seg.from) && !this.filled(seg.to)) return;
+                    const key = 'multi_city_segments.' + i + '.';
+                    if (!this.filled(seg.flight_number)) errors[key + 'flight_number'] = 'Enter flight ' + (i + 1) + "'s flight number.";
+                    if (!seg.departure_time) errors[key + 'departure_time'] = 'Enter flight ' + (i + 1) + "'s departure time.";
+                    if (!seg.arrival_time) errors[key + 'arrival_time'] = 'Enter flight ' + (i + 1) + "'s arrival time.";
+                });
+            } else {
+                if (!this.filled(f.flight_number)) errors.flight_number = 'Enter the departing flight number.';
+                if (!f.departure_time) errors.departure_time = 'Enter the departure time.';
+                if (!f.arrival_time) errors.arrival_time = 'Enter the arrival time.';
+            }
             if (f.trip_type === 'round_trip') {
                 if (!this.filled(f.return_flight_number)) errors.return_flight_number = 'Enter the returning flight number.';
                 if (!f.return_departure_time) errors.return_departure_time = 'Enter the return departure time.';

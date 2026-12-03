@@ -74,7 +74,13 @@ class BookingAgreementSheet
                 $ticket->airline?->name ?: $ticket->preferred_airline,
                 filled($ticket->airline_pnr) ? 'PNR '.strtoupper((string) $ticket->airline_pnr) : null,
             ])),
-            $flightLine('Departing', $ticket->flight_number, $ticket->departure_time, $ticket->arrival_time),
+            ...($ticket->multiCityLegs() !== []
+                // A multi-city trip: each segment's own flight.
+                ? collect($ticket->multiCityLegs())->map(fn (array $leg, int $i): ?string => filled($leg['flight'])
+                    ? 'Flight '.($i + 1).' ('.($leg['from'] ?: '?').' → '.($leg['to'] ?: '?').'): '.strtoupper((string) $leg['flight'])
+                        .($leg['departs'] || $leg['arrives'] ? ' ('.implode(' – ', array_filter([$leg['departs'], $leg['arrives']])).')' : '')
+                    : null)->all()
+                : [$flightLine('Departing', $ticket->flight_number, $ticket->departure_time, $ticket->arrival_time)]),
             $ticket->trip_type === 'round_trip' ? $flightLine('Returning', $ticket->return_flight_number, $ticket->return_departure_time, $ticket->return_arrival_time) : null,
         ]));
 

@@ -422,6 +422,16 @@
                         $flightLabel = 'block text-xs font-semibold text-slate-600 mb-1';
                         $flightTime = fn (string $field) => old($field, $ticket->{$field} ? \Illuminate\Support\Carbon::parse($ticket->{$field})->format('H:i') : '');
                         $isRoundTrip = $ticket->trip_type === 'round_trip';
+                        // A multi-city trip is issued segment by segment, in the order the legs were saved.
+                        $issueSegments = $ticket->trip_type === 'multi_city' ? array_values($ticket->multi_city_segments ?? []) : [];
+                        $segmentValue = function (int $index, string $field) use ($ticket, $issueSegments): string {
+                            $own = $issueSegments[$index][$field] ?? null;
+                            $hasOwn = collect(['flight_number', 'departure_time', 'arrival_time'])->contains(fn ($f) => filled($issueSegments[$index][$f] ?? null));
+                            $value = $hasOwn ? $own : ($index === 0 ? $ticket->{$field} : null);
+                            $value = $value && $field !== 'flight_number' ? \Illuminate\Support\Carbon::parse($value)->format('H:i') : $value;
+
+                            return (string) old("multi_city_segments.$index.$field", $value ?? '');
+                        };
                     @endphp
                     <div class="p-4 rounded-xl bg-slate-50 ring-1 ring-slate-200 space-y-4" id="actual-flight">
                         <div>
@@ -433,8 +443,8 @@
                         </div>
 
                         @php
-                            $flightErrors = collect(['airline_id', 'airline_pnr', 'flight_number', 'departure_time', 'arrival_time', 'return_flight_number', 'return_departure_time', 'return_arrival_time'])
-                                ->flatMap(fn (string $field) => $errors->get($field));
+                            $flightErrors = collect(['airline_id', 'airline_pnr', 'flight_number', 'departure_time', 'arrival_time', 'return_flight_number', 'return_departure_time', 'return_arrival_time', 'multi_city_segments', 'multi_city_segments.*'])
+                                ->flatMap(fn (string $field) => collect($errors->get($field))->flatten());
                         @endphp
                         @if ($flightErrors->isNotEmpty())
                             <div role="alert" class="p-3 rounded-lg bg-rose-50 ring-1 ring-rose-200 text-xs text-rose-800 space-y-0.5">
@@ -462,6 +472,31 @@
                             </div>
                         </div>
 
+                        @if ($issueSegments !== [])
+                            @foreach ($issueSegments as $index => $segment)
+                                <div>
+                                    <p class="text-xs font-semibold text-slate-700 mb-2">Flight {{ $index + 1 }}: {{ $segment['from'] ?? '?' }} → {{ $segment['to'] ?? '?' }}{{ filled($segment['date'] ?? null) ? ' · '.\Illuminate\Support\Carbon::parse($segment['date'])->format('M j, Y') : '' }}</p>
+                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <div>
+                                            <label for="issue_segment_{{ $index }}_flight" class="{{ $flightLabel }}">Flight no. <span class="text-rose-600">*</span></label>
+                                            <input id="issue_segment_{{ $index }}_flight" type="text" name="multi_city_segments[{{ $index }}][flight_number]" required maxlength="20" autocomplete="off" placeholder="5J 5054"
+                                                   value="{{ $segmentValue($index, 'flight_number') }}"
+                                                   class="{{ $flightField }} font-mono uppercase placeholder:normal-case {{ $errors->has("multi_city_segments.$index.flight_number") ? 'ring-rose-400' : '' }}">
+                                        </div>
+                                        <div>
+                                            <label for="issue_segment_{{ $index }}_departs" class="{{ $flightLabel }}">Departs <span class="text-rose-600">*</span></label>
+                                            <input id="issue_segment_{{ $index }}_departs" type="time" name="multi_city_segments[{{ $index }}][departure_time]" required value="{{ $segmentValue($index, 'departure_time') }}"
+                                                   class="{{ $flightField }} {{ $errors->has("multi_city_segments.$index.departure_time") ? 'ring-rose-400' : '' }}">
+                                        </div>
+                                        <div>
+                                            <label for="issue_segment_{{ $index }}_arrives" class="{{ $flightLabel }}">Arrives <span class="text-rose-600">*</span></label>
+                                            <input id="issue_segment_{{ $index }}_arrives" type="time" name="multi_city_segments[{{ $index }}][arrival_time]" required value="{{ $segmentValue($index, 'arrival_time') }}"
+                                                   class="{{ $flightField }} {{ $errors->has("multi_city_segments.$index.arrival_time") ? 'ring-rose-400' : '' }}">
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        @else
                         <div>
                             <p class="text-xs font-semibold text-slate-700 mb-2">Departing{{ $ticket->origin && $ticket->destination ? ': '.$ticket->origin.' → '.$ticket->destination : '' }}</p>
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -483,6 +518,8 @@
                                 </div>
                             </div>
                         </div>
+
+                        @endif
 
                         @if ($isRoundTrip)
                             <div>

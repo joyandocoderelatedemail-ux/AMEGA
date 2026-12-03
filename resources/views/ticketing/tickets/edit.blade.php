@@ -38,7 +38,19 @@
         };
     };
     $startStep = $errors->any() ? min(array_map($stepFor, $errors->keys())) : 1;
-    $legs = old('multi_city_segments', $ticket->multi_city_segments ?: [['from' => '', 'to' => '', 'date' => ''], ['from' => '', 'to' => '', 'date' => '']]);
+    $blankLeg = ['from' => '', 'to' => '', 'date' => '', 'flight_number' => '', 'departure_time' => '', 'arrival_time' => ''];
+    $legs = old('multi_city_segments', $ticket->multi_city_segments ?: [$blankLeg, $blankLeg]);
+    // Each leg has its own flight; a file saved before that kept the first leg's flight on the booking.
+    $legs = collect($legs)->values()->map(function ($leg, int $index) use ($blankLeg, $ticket, $time) {
+        $leg = array_merge($blankLeg, (array) $leg);
+        if ($index === 0 && $ticket->trip_type === 'multi_city' && blank($leg['flight_number']) && blank($leg['departure_time']) && blank($leg['arrival_time'])) {
+            $leg['flight_number'] = (string) $ticket->flight_number;
+            $leg['departure_time'] = $time($ticket->departure_time);
+            $leg['arrival_time'] = $time($ticket->arrival_time);
+        }
+
+        return $leg;
+    })->all();
 @endphp
 
 @section('content')
@@ -130,7 +142,7 @@
         },
         addLeg() {
             const last = this.legs[this.legs.length - 1];
-            this.legs.push({ from: last ? last.to : '', to: '', date: '' });
+            this.legs.push({ from: last ? last.to : '', to: '', date: '', flight_number: '', departure_time: '', arrival_time: '' });
         },
      }">
 
@@ -322,6 +334,7 @@
                     </button>
                 </div>
                 <template x-for="(leg, index) in legs" :key="index">
+                    <div class="space-y-2 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
                     <div class="grid grid-cols-1 sm:grid-cols-[1fr,1fr,10rem,auto] items-center gap-2">
                         <input type="text" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][from]' : null" x-model="leg.from" maxlength="100" placeholder="From" class="{{ $input }}" :aria-label="'Leg ' + (index + 1) + ' from'">
                         <input type="text" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][to]' : null" x-model="leg.to" maxlength="100" placeholder="To" class="{{ $input }}" :aria-label="'Leg ' + (index + 1) + ' to'">
@@ -329,6 +342,18 @@
                         <button type="button" @click="legs.length > 2 && legs.splice(index, 1)" :disabled="legs.length <= 2" class="w-10 h-10 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30" :aria-label="'Remove leg ' + (index + 1)">
                             <span aria-hidden="true" class="text-xl leading-none">&times;</span>
                         </button>
+                    </div>
+                    {{-- This leg's own flight --}}
+                    <div class="grid grid-cols-1 sm:grid-cols-[1fr,1fr,10rem,auto] items-center gap-2">
+                        <input type="text" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][flight_number]' : null" x-model="leg.flight_number" maxlength="20" placeholder="Flight no." class="{{ $input }} uppercase font-mono" :aria-label="'Leg ' + (index + 1) + ' flight number'">
+                        <label class="flex items-center gap-2 text-xs font-semibold text-slate-600"><span class="w-14 shrink-0">Departs</span>
+                            <input type="time" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][departure_time]' : null" x-model="leg.departure_time" class="{{ $input }}" :aria-label="'Leg ' + (index + 1) + ' departs'">
+                        </label>
+                        <label class="flex items-center gap-2 text-xs font-semibold text-slate-600"><span class="w-14 shrink-0">Arrives</span>
+                            <input type="time" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][arrival_time]' : null" x-model="leg.arrival_time" class="{{ $input }}" :aria-label="'Leg ' + (index + 1) + ' arrives'">
+                        </label>
+                        <span class="hidden sm:block w-10"></span>
+                    </div>
                     </div>
                 </template>
             </div>
@@ -371,6 +396,9 @@
                         <input type="text" id="airline_pnr" name="airline_pnr" maxlength="20" value="{{ old('airline_pnr', $ticket->airline_pnr) }}" class="{{ $input }} uppercase font-mono">
                     </div>
                     <div class="hidden sm:block"></div>
+                    <p x-show="tripType === 'multi_city'" class="sm:col-span-3 text-xs text-slate-500">Each leg's flight no. and times are under Multi-city legs above.</p>
+                    <template x-if="tripType !== 'multi_city'">
+                    <div class="contents">
                     <div>
                         <label for="flight_number" class="{{ $fieldLabel }}">Departing flight no.</label>
                         <input type="text" id="flight_number" name="flight_number" maxlength="20" value="{{ old('flight_number', $ticket->flight_number) }}" class="{{ $input }} uppercase">
@@ -383,6 +411,8 @@
                         <label for="arrival_time" class="{{ $fieldLabel }}">Arrives</label>
                         <input type="time" id="arrival_time" name="arrival_time" value="{{ old('arrival_time', $time($ticket->arrival_time)) }}" class="{{ $input }}">
                     </div>
+                    </div>
+                    </template>
                     <template x-if="tripType === 'round_trip'">
                         <div class="contents">
                             <div>

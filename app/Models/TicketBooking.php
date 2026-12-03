@@ -567,10 +567,53 @@ class TicketBooking extends Model
      * Whether staff recorded any detail of the flight they booked.
      */
     /**
+     * Multi-city legs as entered, tidied for storage: the blank ones dropped, and each leg's own flight
+     * (flight no., departs, arrives) kept with it, the flight code upper-case without spaces.
+     *
+     * @param  array<int, mixed>|null  $segments
+     * @return list<array{from: string, to: string, date: ?string, flight_number: ?string, departure_time: ?string, arrival_time: ?string}>
+     */
+    public static function cleanSegments(?array $segments): array
+    {
+        $time = fn ($value): ?string => filled($value) ? substr((string) $value, 0, 5) : null;
+
+        return collect($segments ?? [])
+            ->filter(fn ($leg): bool => is_array($leg) && (filled($leg['from'] ?? null) || filled($leg['to'] ?? null)))
+            ->map(fn (array $leg): array => [
+                'from' => trim((string) ($leg['from'] ?? '')),
+                'to' => trim((string) ($leg['to'] ?? '')),
+                'date' => filled($leg['date'] ?? null) ? (string) $leg['date'] : null,
+                'flight_number' => filled($leg['flight_number'] ?? null) ? strtoupper(str_replace(' ', '', trim((string) $leg['flight_number']))) : null,
+                'departure_time' => $time($leg['departure_time'] ?? null),
+                'arrival_time' => $time($leg['arrival_time'] ?? null),
+            ])
+            ->values()->all();
+    }
+
+    /**
+     * A segment's own flight, or for the first segment of a file saved before segments had one, the
+     * booking's flight (which was the first leg's).
+     *
+     * @param  array<string, mixed>  $segment
+     * @return array{flight: ?string, departs: ?string, arrives: ?string}
+     */
+    private function segmentFlight(array $segment, int $index): array
+    {
+        $own = filled($segment['flight_number'] ?? null) || filled($segment['departure_time'] ?? null) || filled($segment['arrival_time'] ?? null);
+        $fromBooking = ! $own && $index === 0;
+
+        return [
+            'flight' => $fromBooking ? $this->flight_number : ($segment['flight_number'] ?? null),
+            'departs' => self::formatFlightTime($fromBooking ? $this->departure_time : ($segment['departure_time'] ?? null)),
+            'arrives' => self::formatFlightTime($fromBooking ? $this->arrival_time : ($segment['arrival_time'] ?? null)),
+        ];
+    }
+
+    /**
      * The multi-city legs in travel order: by date when every leg has one,
      * otherwise as they were entered. Empty for any other trip type.
      *
-     * @return list<array{from: string, to: string, date: ?Carbon}>
+     * @return list<array{from: string, to: string, date: ?Carbon, flight: ?string, departs: ?string, arrives: ?string}>
      */
     public function multiCityLegs(): array
     {
@@ -580,11 +623,12 @@ class TicketBooking extends Model
 
         $legs = collect($this->multi_city_segments ?? [])
             ->filter(fn ($leg): bool => is_array($leg) && (filled($leg['from'] ?? null) || filled($leg['to'] ?? null)))
-            ->map(fn (array $leg): array => [
+            ->values()
+            ->map(fn (array $leg, int $index): array => [
                 'from' => trim((string) ($leg['from'] ?? '')),
                 'to' => trim((string) ($leg['to'] ?? '')),
                 'date' => filled($leg['date'] ?? null) ? Carbon::parse($leg['date']) : null,
-            ])
+            ] + $this->segmentFlight($leg, $index))
             ->values();
 
         if ($legs->isNotEmpty() && $legs->every(fn (array $leg): bool => $leg['date'] !== null)) {
@@ -631,7 +675,9 @@ class TicketBooking extends Model
         if ($legs !== []) {
             return array_map(
                 fn (array $leg, int $i): string => ($i + 1).'. '.($leg['from'] ?: '?').' → '.($leg['to'] ?: '?')
-                    .' · '.($leg['date']?->format('D, M j, Y') ?? 'date to be confirmed'),
+                    .' · '.($leg['date']?->format('D, M j, Y') ?? 'date to be confirmed')
+                    .(filled($leg['flight'] ?? null) ? ' · '.$leg['flight'] : '')
+                    .(filled($leg['departs'] ?? null) ? ' '.$leg['departs'].(filled($leg['arrives'] ?? null) ? ' – '.$leg['arrives'] : '') : ''),
                 $legs,
                 array_keys($legs),
             );
@@ -696,11 +742,7 @@ class TicketBooking extends Model
                 'from' => $segment['from'],
                 'to' => $segment['to'],
                 'date' => filled($segment['date'] ?? null) ? Carbon::parse($segment['date']) : null,
-                // Only one flight number is recorded, and it belongs to the first leg.
-                'flight' => $index === 0 ? $this->flight_number : null,
-                'departs' => $index === 0 ? self::formatFlightTime($this->departure_time) : null,
-                'arrives' => $index === 0 ? self::formatFlightTime($this->arrival_time) : null,
-            ])->all();
+            ] + $this->segmentFlight($segment, $index))->all();
         }
 
         $legs = [[

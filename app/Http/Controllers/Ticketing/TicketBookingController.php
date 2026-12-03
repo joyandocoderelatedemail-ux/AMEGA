@@ -247,9 +247,14 @@ class TicketBookingController extends Controller
             // The agent confirms the information is correct and is accountable for it.
             $rules['agent_acknowledged'] = ['accepted'];
             $rules['airline_id'] = ['required', 'integer', Rule::exists('airlines', 'id')];
-            $rules['flight_number'] = ['required', 'string', 'max:20'];
-            $rules['departure_time'] = ['required', 'date_format:H:i'];
-            $rules['arrival_time'] = ['required', 'date_format:H:i'];
+            if ($request->input('trip_type') === 'multi_city') {
+                // Each segment is its own flight; the booking's flight is the first segment's.
+                $rules = array_merge($rules, self::segmentFlightRules(required: true));
+            } else {
+                $rules['flight_number'] = ['required', 'string', 'max:20'];
+                $rules['departure_time'] = ['required', 'date_format:H:i'];
+                $rules['arrival_time'] = ['required', 'date_format:H:i'];
+            }
             if ($request->input('trip_type') === 'round_trip') {
                 $rules['return_flight_number'] = ['required', 'string', 'max:20'];
                 $rules['return_departure_time'] = ['required', 'date_format:H:i'];
@@ -522,7 +527,9 @@ class TicketBookingController extends Controller
                 'trip_type' => $validated['trip_type'],
                 'travel_class' => $validated['travel_class'] ?? 'economy',
                 'preferred_flight_time' => $validated['preferred_flight_time'] ?? 'anytime',
-                'multi_city_segments' => $request->input('multi_city_segments'),
+                'multi_city_segments' => $validated['trip_type'] === 'multi_city'
+                    ? TicketBooking::cleanSegments($validated['multi_city_segments'] ?? [])
+                    : $request->input('multi_city_segments'),
                 'departure_date' => $validated['departure_date'],
                 'return_date' => $validated['return_date'] ?? null,
                 'total_passengers' => $validated['total_passengers'],
@@ -895,6 +902,26 @@ class TicketBookingController extends Controller
             'return_flight_number' => ['nullable', 'string', 'max:20'],
             'return_departure_time' => ['nullable', 'date_format:H:i'],
             'return_arrival_time' => ['nullable', 'date_format:H:i'],
+            'multi_city_segments' => ['nullable', 'array', 'max:10'],
+            'multi_city_segments.*.from' => ['nullable', 'string', 'max:100'],
+            'multi_city_segments.*.to' => ['nullable', 'string', 'max:100'],
+            'multi_city_segments.*.date' => ['nullable', 'date'],
+        ] + self::segmentFlightRules(required: false);
+    }
+
+    /**
+     * A multi-city segment's own flight. Required (to book or issue) on every segment that has a route.
+     *
+     * @return array<string, list<string>>
+     */
+    private static function segmentFlightRules(bool $required): array
+    {
+        $need = $required ? 'required_with:multi_city_segments.*.to' : 'nullable';
+
+        return [
+            'multi_city_segments.*.flight_number' => [$need, 'nullable', 'string', 'max:20'],
+            'multi_city_segments.*.departure_time' => [$need, 'nullable', 'date_format:H:i'],
+            'multi_city_segments.*.arrival_time' => [$need, 'nullable', 'date_format:H:i'],
         ];
     }
 
@@ -1132,12 +1159,7 @@ class TicketBookingController extends Controller
                 $restrictions = $ticket->airline_restrictions;
             }
 
-            $legs = $tripType === 'multi_city'
-                ? collect($validated['multi_city_segments'] ?? [])
-                    ->filter(fn (array $leg): bool => filled($leg['from'] ?? null) || filled($leg['to'] ?? null))
-                    ->map(fn (array $leg): array => ['from' => trim((string) ($leg['from'] ?? '')), 'to' => trim((string) ($leg['to'] ?? '')), 'date' => $leg['date'] ?? null])
-                    ->values()->all()
-                : null;
+            $legs = $tripType === 'multi_city' ? TicketBooking::cleanSegments($validated['multi_city_segments'] ?? []) : null;
 
             $ticket->fill([
                 'travel_type' => $validated['travel_type'],
@@ -1637,7 +1659,7 @@ class TicketBookingController extends Controller
         // The airline has now ticketed the flight, so what it actually issued is entered here and
         // replaces what was held at booking time. It is what every document prints from then on.
         $validated = $request->validate(
-            ['data_privacy_consent' => ['accepted']] + $this->issueFlightRules($ticket->trip_type === 'round_trip'),
+            ['data_privacy_consent' => ['accepted']] + $this->issueFlightRules($ticket->trip_type),
             ['data_privacy_consent.accepted' => 'The data privacy and consent declaration must be acknowledged before issuing.'],
             self::ISSUE_FLIGHT_LABELS,
         );
@@ -1645,7 +1667,17 @@ class TicketBookingController extends Controller
         $before = $ticket->only(array_keys(self::ISSUE_FLIGHT_LABELS));
 
         DB::transaction(function () use ($ticket, $validated, $request): void {
-            $ticket->update($this->bookedFlight($validated + ['trip_type' => $ticket->trip_type]));
+            $flight = $this->bookedFlight($validated + ['trip_type' => $ticket->trip_type]);
+            if ($ticket->trip_type === 'multi_city') {
+                // Each segment's issued flight goes onto that segment; the route stays as booked.
+                $issued = $validated['multi_city_segments'] ?? [];
+                $flight['multi_city_segments'] = TicketBooking::cleanSegments(collect($ticket->multi_city_segments ?? [])
+                    ->values()
+                    ->map(fn (array $leg, int $index): array => array_merge($leg, array_intersect_key($issued[$index] ?? [], array_flip(['flight_number', 'departure_time', 'arrival_time']))))
+                    ->all());
+                $flight = array_merge($flight, $this->firstSegmentFlight($flight['multi_city_segments']));
+            }
+            $ticket->update($flight);
             $ticket->markAsIssued($request->user());
         });
 
@@ -1689,17 +1721,30 @@ class TicketBookingController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function issueFlightRules(bool $roundTrip): array
+    private function issueFlightRules(?string $tripType): array
     {
         $rules = [
             'airline_id' => ['required', 'integer', Rule::exists('airlines', 'id')],
             'airline_pnr' => ['required', 'string', 'alpha_num', 'max:20'],
+        ];
+
+        if ($tripType === 'multi_city') {
+            // One booking code for the trip; a flight and times for every segment.
+            return $rules + [
+                'multi_city_segments' => ['required', 'array'],
+                'multi_city_segments.*.flight_number' => ['required', 'string', 'max:20'],
+                'multi_city_segments.*.departure_time' => ['required', 'date_format:H:i'],
+                'multi_city_segments.*.arrival_time' => ['required', 'date_format:H:i'],
+            ];
+        }
+
+        $rules += [
             'flight_number' => ['required', 'string', 'max:20'],
             'departure_time' => ['required', 'date_format:H:i'],
             'arrival_time' => ['required', 'date_format:H:i'],
         ];
 
-        if ($roundTrip) {
+        if ($tripType === 'round_trip') {
             $rules += [
                 'return_flight_number' => ['required', 'string', 'max:20'],
                 'return_departure_time' => ['required', 'date_format:H:i'],
@@ -1747,7 +1792,7 @@ class TicketBookingController extends Controller
 
         $isRoundTrip = $validated['trip_type'] === 'round_trip';
 
-        return [
+        $flight = [
             'airline_id' => $validated['airline_id'] ?? null,
             'airline_pnr' => $code('airline_pnr'),
             'flight_number' => $code('flight_number'),
@@ -1756,6 +1801,33 @@ class TicketBookingController extends Controller
             'return_flight_number' => $isRoundTrip ? $code('return_flight_number') : null,
             'return_departure_time' => $isRoundTrip ? ($validated['return_departure_time'] ?? null) : null,
             'return_arrival_time' => $isRoundTrip ? ($validated['return_arrival_time'] ?? null) : null,
+        ];
+
+        // A multi-city trip's own flight is its first segment's, so emails and reminders still show one.
+        if ($validated['trip_type'] === 'multi_city' && array_key_exists('multi_city_segments', $validated)) {
+            $flight = array_merge($flight, $this->firstSegmentFlight(TicketBooking::cleanSegments($validated['multi_city_segments'])));
+        }
+
+        return $flight;
+    }
+
+    /**
+     * The first segment's flight as the booking's flight columns, when segments carry flights.
+     *
+     * @param  list<array<string, mixed>>  $segments
+     * @return array<string, ?string>
+     */
+    private function firstSegmentFlight(array $segments): array
+    {
+        $first = $segments[0] ?? [];
+        if (blank($first['flight_number'] ?? null) && blank($first['departure_time'] ?? null) && blank($first['arrival_time'] ?? null)) {
+            return [];
+        }
+
+        return [
+            'flight_number' => $first['flight_number'] ?? null,
+            'departure_time' => $first['departure_time'] ?? null,
+            'arrival_time' => $first['arrival_time'] ?? null,
         ];
     }
 
