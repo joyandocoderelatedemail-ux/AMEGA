@@ -3059,6 +3059,9 @@ function bookingWizard(config) {
             // Age categories are measured on the departure date.
             this.$watch('formData.departure_date', () => this.reclassifyClients());
 
+            // A multi-city trip's Flight 1 is the trip's own Origin -> Destination on its departure date.
+            ['trip_type', 'origin', 'arrival_airport', 'departure_date'].forEach(field => this.$watch('formData.' + field, () => this.seedFirstLeg()));
+
             // Fewer passengers: the PWD / SC count comes down with them, and the total follows.
             ['total_passengers', 'adults_count', 'children_count', 'infants_count'].forEach(field => this.$watch('formData.' + field, () => this.checkPwdCount()));
 
@@ -4213,6 +4216,36 @@ function bookingWizard(config) {
                 this.formData.special_requests_list.push(key);
             }
             this.calculateGrandTotal();
+        },
+
+        /** What seedFirstLeg last wrote into Flight 1, so a value the agent typed over is never replaced. */
+        firstLegAuto: { from: '', to: '', date: '' },
+
+        /**
+         * Multi-city: Flight 1 takes the trip's Origin, Destination Airport and Departure Date (as airport codes,
+         * "Manila (MNL)" -> MNL), and follows them when they change, unless the agent typed their own. A package's
+         * fixed segments are left alone.
+         */
+        seedFirstLeg() {
+            if (this.formData.trip_type !== 'multi_city' || this.packageLock.segments) {
+                return;
+            }
+            const code = value => {
+                const match = (value || '').match(/\(([A-Z]{3})\)/);
+                return match ? match[1] : (value || '').trim();
+            };
+            const wanted = { from: code(this.formData.origin), to: code(this.formData.arrival_airport), date: this.formData.departure_date || '' };
+            if (!this.formData.multi_city_segments.length) {
+                this.formData.multi_city_segments.push({ from: '', to: '', date: '', flight_number: '', departure_time: '', arrival_time: '' });
+            }
+            const leg = this.formData.multi_city_segments[0];
+            ['from', 'to', 'date'].forEach(field => {
+                if (!(leg[field] || '').trim() || leg[field] === this.firstLegAuto[field]) {
+                    leg[field] = wanted[field];
+                }
+            });
+            this.firstLegAuto = wanted;
+            this.saveDraft();
         },
 
         addSegment() {
