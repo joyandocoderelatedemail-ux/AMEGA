@@ -367,8 +367,23 @@
             </div>
         </div>
 
-        <!-- Visa status marks -->
-        <div class="space-y-4 pt-4">
+        <!-- Visa status marks. A past expiry date ticks Visa expired; a later date clears it again only if the
+             system ticked it. On opening the page it ticks without counting as a change (no bubbling). -->
+        <div class="space-y-4 pt-4"
+             x-data="{
+                 autoTicked: false,
+                 syncExpired(byUser) {
+                     const date = $refs.visaExpiry.value;
+                     const box = $refs.visaExpired;
+                     if (!date) return;
+                     const lapsed = new Date(date + 'T00:00:00') < new Date(new Date().toDateString());
+                     if (lapsed && !box.checked) { box.checked = true; this.autoTicked = true; }
+                     else if (!lapsed && box.checked && this.autoTicked) { box.checked = false; this.autoTicked = false; }
+                     else return;
+                     box.dispatchEvent(new Event('change', { bubbles: byUser }));
+                 },
+             }"
+             x-init="syncExpired(false)">
             <div class="border-b border-gray-100 pb-2">
                 <h3 class="font-heading text-sm font-bold text-dark uppercase tracking-wider">Visa Status</h3>
                 <p class="text-[11px] text-dark/50 mt-0.5">Marks here are stamped on the printed sheet and shown beside the client's name.</p>
@@ -379,7 +394,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="{{ $label }}">Current Visa Expiry</label>
-                    <input type="date" name="visa_expiry_date" value="{{ old('visa_expiry_date', $client->visa_expiry_date?->format('Y-m-d')) }}" class="{{ $field }}">
+                    <input type="date" name="visa_expiry_date" x-ref="visaExpiry" @input="syncExpired(true)" @change="syncExpired(true)" value="{{ old('visa_expiry_date', $client->visa_expiry_date?->format('Y-m-d')) }}" class="{{ $field }}">
                     {{-- The processing route (regular or express) only matters for a Visa Extension. --}}
                     @if ($service['key'] === 'visa_extension')
                         @if ($band)
@@ -400,11 +415,11 @@
 
             <div class="flex flex-col sm:flex-row gap-3">
                 <label class="flex items-start gap-2.5 flex-1 px-4 py-3 rounded-xl border border-gray-200 bg-gray-50 cursor-pointer hover:border-rose-300 transition-colors">
-                    <input type="checkbox" name="is_expired" value="1" class="w-4 h-4 mt-0.5 rounded text-rose-500"
+                    <input type="checkbox" name="is_expired" value="1" x-ref="visaExpired" @change="if ($event.isTrusted) autoTicked = false" class="w-4 h-4 mt-0.5 rounded text-rose-500"
                            {{ old('is_expired', $client->is_expired) ? 'checked' : '' }}>
                     <span>
                         <span class="block text-xs font-bold text-dark">Visa expired</span>
-                        <span class="block text-[11px] text-dark/50">Client's visa has already lapsed.</span>
+                        <span class="block text-[11px] text-dark/50">Client's visa has already lapsed. Ticked by itself when the expiry date has passed.</span>
                     </span>
                 </label>
 
@@ -692,7 +707,7 @@
                                                 x-text="'Use ₱' + money(rate({{ $sequence }}).price)"></button>
                                     </p>
                                 </template>
-                                <p x-show="missingRate({{ $sequence }})" style="display: none" class="mt-1 text-[10px] leading-tight font-semibold text-amber-700">No rate on the price list for these choices: type the cost.</p>
+                                <p x-show="missingRate({{ $sequence }})" style="display: none" class="mt-1 text-[10px] leading-tight font-semibold text-amber-700">{{ $sequence >= 4 ? 'The rate sheet stops at the 3rd extension: type the cost.' : 'No rate on the price list for these choices: type the cost.' }}</p>
                             </td>
                             {{-- Recorded by the cashier, never typed here --}}
                             <td class="py-1.5 px-2 pt-3 w-28 text-xs font-semibold tabular-nums whitespace-nowrap text-emerald-700"

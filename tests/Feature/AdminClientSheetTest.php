@@ -1021,3 +1021,13 @@ test('the Visa Extension ledger offers an ACR I-Card choice that prices from the
     // The ledger carries the I-Card rates (both wordings on the price list) for the toggle to pick.
     expect($html)->toContain('I-Card needs renewal')->toContain('Plus I-Card NEW')->toContain('No valid ACR I-Card');
 });
+
+test('a past visa expiry ticks Visa expired by itself, and the 4th extension on says to type the cost', function () {
+    $sheet = ImmigrationClient::create(['last_name' => 'Kim', 'given_name' => 'Minjun', 'passport_number' => 'M123456']);
+
+    $this->actingAs(admin())->get(route('admin.client-sheets.edit', $sheet))->assertOk()
+        ->assertSee('x-ref="visaExpiry" @input="syncExpired(true)"', false)
+        ->assertSee('x-ref="visaExpired"', false)->assertSee('x-init="syncExpired(false)"', false)
+        ->assertSee('Ticked by itself when the expiry date has passed.')
+        ->assertSee('The rate sheet stops at the 3rd extension: type the cost.');
+});

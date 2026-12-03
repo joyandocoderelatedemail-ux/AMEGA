@@ -95,13 +95,13 @@ class ImmigrationPricingSeeder extends Seeder
 
                     // 2nd Extension - cash
                     ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card', 'price' => 10400],
-                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card, visa expired', 'price' => 11880],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card, visa expired', 'price' => 11980],
                     ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card', 'price' => 10000],
-                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card, visa expired', 'price' => 11380],
-                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal', 'price' => 9500],
-                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal, visa expired', 'price' => 10680],
-                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal', 'price' => 9000],
-                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal, visa expired', 'price' => 10180],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'No valid ACR I-Card, visa expired', 'price' => 11480],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal', 'price' => 9600],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal, visa expired', 'price' => 10780],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal', 'price' => 9100],
+                    ['extension_label' => '2nd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'I-Card needs renewal, visa expired', 'price' => 10280],
                     ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'regular', 'payment_method' => 'cash', 'condition_notes' => 'Valid ACR I-Card', 'price' => 3250],
                     ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Valid ACR I-Card', 'price' => 5600],
                     ['extension_label' => '2nd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Valid ACR I-Card, visa expired', 'price' => 6610],
@@ -116,12 +116,12 @@ class ImmigrationPricingSeeder extends Seeder
                     ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'regular', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 2230],
                     ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => null, 'price' => 4380],
                     ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Visa expired', 'price' => 5390],
-                    ['extension_label' => '3rd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal', 'price' => 9000],
+                    ['extension_label' => '3rd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal', 'price' => 9100],
 
-                    // 3rd Extension - cash, ambiguous page-break rows awaiting staff confirmation
-                    ['extension_label' => '3rd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal, visa expired', 'price' => 10000, 'needs_review' => true, 'is_active' => false],
-                    ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal', 'price' => 8500, 'needs_review' => true, 'is_active' => false],
-                    ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal, visa expired', 'price' => 9500, 'needs_review' => true, 'is_active' => false],
+                    // 3rd Extension - cash, I-Card renewal: confirmed by the December 2026 rate sheet
+                    ['extension_label' => '3rd Extension', 'duration_label' => '2 months', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal, visa expired', 'price' => 10100],
+                    ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal', 'price' => 8600],
+                    ['extension_label' => '3rd Extension', 'duration_label' => '1 month', 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => 'Plus I-Card renewal, visa expired', 'price' => 9600],
 
                     // Half processing (2-3 working days) - cash, from the December 2026 rate sheet
                     ['extension_label' => '1st Extension', 'duration_label' => '29 days', 'process_type' => 'half', 'payment_method' => 'cash', 'condition_notes' => 'Visa waiver on arrival', 'price' => 3800],

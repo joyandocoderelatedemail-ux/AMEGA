@@ -243,3 +243,32 @@ test('the Half migration adds the rates to an existing price list once, and take
     $migration->down();
     expect(ImmigrationPricingTier::where('process_type', 'half')->count())->toBe(0);
 });
+
+test('the cash I-Card extension rates match the rate sheet, and the migration sets them on an older price list', function () {
+    $this->seed(ImmigrationPricingSeeder::class);
+    $price = fn (string $extension, string $length, string $condition) => ImmigrationPricingTier::published()
+        ->where(['extension_label' => $extension, 'duration_label' => $length, 'process_type' => 'express', 'payment_method' => 'cash', 'condition_notes' => $condition])
+        ->value('price');
+    $sheet = [
+        ['2nd Extension', '2 months', 'No valid ACR I-Card', 10400], ['2nd Extension', '2 months', 'No valid ACR I-Card, visa expired', 11980],
+        ['2nd Extension', '1 month', 'No valid ACR I-Card', 10000], ['2nd Extension', '1 month', 'No valid ACR I-Card, visa expired', 11480],
+        ['2nd Extension', '2 months', 'I-Card needs renewal', 9600], ['2nd Extension', '2 months', 'I-Card needs renewal, visa expired', 10780],
+        ['2nd Extension', '1 month', 'I-Card needs renewal', 9100], ['2nd Extension', '1 month', 'I-Card needs renewal, visa expired', 10280],
+        ['3rd Extension', '2 months', 'Plus I-Card renewal', 9100], ['3rd Extension', '2 months', 'Plus I-Card renewal, visa expired', 10100],
+        ['3rd Extension', '1 month', 'Plus I-Card renewal', 8600], ['3rd Extension', '1 month', 'Plus I-Card renewal, visa expired', 9600],
+    ];
+    $matches = function () use ($sheet, $price): void {
+        foreach ($sheet as [$extension, $length, $condition, $expected]) {
+            expect((float) $price($extension, $length, $condition))->toBe((float) $expected, "$extension $length $condition");
+        }
+    };
+    $matches();
+
+    // A live list still on the first transcription is brought up to the sheet, and put back on rollback.
+    $migration = require database_path('migrations/2026_12_03_100000_match_extension_rates_to_rate_sheet.php');
+    $migration->down();
+    expect($price('3rd Extension', '1 month', 'Plus I-Card renewal'))->toBeNull()
+        ->and((float) $price('2nd Extension', '2 months', 'I-Card needs renewal'))->toBe(9500.0);
+    $migration->up();
+    $matches();
+});
