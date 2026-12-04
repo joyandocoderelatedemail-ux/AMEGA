@@ -192,26 +192,24 @@ return [
         ], $minor),
     ],
 
-    'USA' => [
-        'us_tourist_business' => $variant('Tourist / Business', 'tourist', [
-            $passportCopy, $photos2x2, $r('ds160', 'DS-160 application form c/o Amega'),
-        ], [
-            $spPassport, $spInvitation,
-            $g('sp_income', 'Proof of income', [
-                $r('sp_bank_cert', 'Bank certification with bank statements for the past 6 months'),
-                $r('sp_employment_cert', 'Employment certification'),
-                $r('sp_company_profile', 'Company profile (business)'),
-                $r('sp_business_reg', 'Business registration (Mayors permit, DTI, Brgy. clearance)'),
-            ]),
-            $spDriver, $spRelationshipDocs, $spRelationship,
-        ], $minor, 'Fees PHP 21,000 (visa fee and service fee of Amega; other fees excluded).', [
-            ['key' => 'interview', 'label' => 'Documents to prepare before the interview (optional)', 'owner' => 'applicant', 'gating' => false, 'rows' => [
-                $income('income', 'Proof of income', 'Bank certification with bank statements for the past 6 months'),
-                $psaBirthPlain, $r('psa_children', 'PSA birth certificate of children (if any)', ['optional' => true]),
-                $r('other_assets', 'Other proof of assets', ['optional' => true]), $prevVisa, $govId,
-            ]],
-        ]),
-    ],
+    // US Visa Document Checklist Flows (B1/B2, and B1 Domestic Employee): the same shape as the UAE's, a visa type
+    // and its documents as clear scanned copies, plus the DS-160 the application is made on.
+    'USA' => (function () use ($r, $variant): array {
+        $photos = $r('photos', '2 pieces of recent 2x2 ID pictures, taken within the past 6 months');
+        $passport = $r('passport_copy', "Clear scanned copy of the passport biographical page, including the passport holder's signature", ['doc' => 'passport_scan']);
+        $form = ['form' => ['name' => 'DS-160 Online Nonimmigrant Visa Application Form', 'url' => 'https://ceac.state.gov/GenNIV/']];
+        $note = 'Fees PHP 21,000 (visa fee and service fee of Amega; other fees excluded).';
+
+        return [
+            'us_tourist_business' => $variant('B1/B2 – Business / Tourism Visitor', 'tourist', [$photos, $passport], [], null, $note) + $form,
+            'us_b1_domestic' => $variant('B1 – Domestic Employee', 'business', [
+                $photos,
+                $r('employment_contract', 'Original Employment Contract'),
+                $r('passport_copy', "Clear scanned copy of the applicant's passport biographical page, including the passport holder's signature", ['doc' => 'passport_scan']),
+                $r('employer_passport', "Clear scanned copy of the employer's passport biographical page"),
+            ], [], null, $note) + $form,
+        ];
+    })(),
 
     'Schengen (Europe)' => [
         'schengen_tourist' => $variant('Tourist', 'tourist', [

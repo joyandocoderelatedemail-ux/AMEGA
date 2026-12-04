@@ -3,9 +3,7 @@
     fill in by hand. Expects $application.
 --}}
 @php
-    // The application form the applicants fill in, and every form of the country to print blank (Australia's
-    // business visa form, Canada's eTA form too).
-    $blankForms = \App\Support\VisaWorksheets::formsForCountry($application->destination_country);
+    // The countries' blank application forms are no longer offered (outdated); the draft forms are filled in on the file.
     $checklistKey = $application->usesSteps() ? $application->checklist_key : null;
     $button = 'inline-flex items-center gap-1.5 h-9 px-3 whitespace-nowrap bg-white border border-slate-200 text-slate-700 font-bold text-xs rounded-lg hover:border-navy-700/40 hover:text-navy-700 transition-colors';
 
@@ -14,9 +12,6 @@
         ['Service agreement', 'signature', route('visa.agreement-blank')],
         $checklistKey ? ['Document checklist', 'list-checks', route('visa.checklists.blank', $checklistKey)] : null,
     ]);
-    foreach ($blankForms as $form) {
-        $blank[] = [\App\Support\VisaWorksheets::TITLES[$form], 'file-text', route('visa.worksheets.blank', $form)];
-    }
 @endphp
 <div class="rounded-xl bg-white border border-gray-200 shadow-card px-5 py-4 mb-6" data-filled-forms>
     <p class="text-[11px] font-bold uppercase tracking-wider text-dark/40 mb-2" title="Empty forms to hand to the client.">Forms</p>

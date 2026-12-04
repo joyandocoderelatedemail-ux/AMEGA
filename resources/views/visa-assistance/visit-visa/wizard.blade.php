@@ -41,6 +41,8 @@
         'inviterCountries' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['asks_inviter']))->keys()->values(),
         'hasInviter' => (string) old('has_inviter', ''),
         'checklistPreview' => $intake['preview'],
+        // The online form a visa type is applied on (the US DS-160), with its official link.
+        'applicationForms' => $intake['forms'],
         'assessments' => $playbooks->map(fn ($playbook) => array_values($playbook['tasks']['pending'] ?? []))->all(),
         'embassyFees' => $playbooks->map(fn ($playbook) => $playbook['fees'] ?? [])->all(),
         'lookupUrl' => route('visa.lookup', $serviceType === 'visit_visa' ? [] : ['service' => $serviceType]),
@@ -202,12 +204,6 @@
                             <div class="flex flex-wrap items-center gap-3">
                                 <a :href="{{ Js::from(route('visa.checklists.blank', '__KEY__')) }}.replace('__KEY__', checklistKey)" target="_blank" rel="noopener"
                                    class="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary hover:underline"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print checklist</a>
-                                @foreach (array_keys(\App\Support\VisaWorksheets::COUNTRIES) as $worksheetCountry)
-                                    @foreach (\App\Support\VisaWorksheets::formsForCountry($worksheetCountry) as $worksheet)
-                                        <a x-show="destinationValue === {{ Js::from($worksheetCountry) }}" href="{{ route('visa.worksheets.blank', $worksheet) }}" target="_blank" rel="noopener"
-                                           class="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary hover:underline"><i data-lucide="file-pen-line" class="w-3.5 h-3.5"></i> Print blank {{ \App\Support\VisaWorksheets::TITLES[$worksheet] }}</a>
-                                    @endforeach
-                                @endforeach
                             </div>
                         </div>
                         <ul class="space-y-1.5 text-sm text-dark/80">
@@ -216,6 +212,14 @@
                             </template>
                         </ul>
                         <p class="text-[11px] text-dark/50">The applicant's documents. A sponsor's and a minor's lists are on the file.</p>
+
+                        {{-- The visa type's online application form, where it has one (the US DS-160) --}}
+                        <div x-show="applicationForms[checklistKey]" x-cloak class="space-y-1.5 pt-3 border-t border-gray-100" data-application-form>
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Application form</p>
+                            <p class="text-sm font-bold text-dark" x-text="(applicationForms[checklistKey] || {}).name"></p>
+                            <a :href="(applicationForms[checklistKey] || {}).url" target="_blank" rel="noopener"
+                               class="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary hover:underline"><i data-lucide="external-link" class="w-3.5 h-3.5"></i> Official link: <span x-text="(applicationForms[checklistKey] || {}).url"></span></a>
+                        </div>
                     </div>
                     <p x-show="typeOptions.length && ! checklistKey" x-cloak class="text-xs text-dark/50">Choose the visa type to see its documents.</p>
 
@@ -361,15 +365,6 @@
                         <a x-show="checklistKey" x-cloak :href="{{ Js::from(route('visa.checklists.blank', '__KEY__')) }}.replace('__KEY__', checklistKey)" target="_blank" rel="noopener"
                            class="text-[11px] font-bold text-primary hover:underline">Print blank checklist</a>
                     </div>
-                    {{-- The country's own application forms, blank, to hand the client --}}
-                    @foreach (array_keys(\App\Support\VisaWorksheets::COUNTRIES) as $worksheetCountry)
-                        @foreach (\App\Support\VisaWorksheets::formsForCountry($worksheetCountry) as $worksheet)
-                            <a x-show="destinationValue === {{ Js::from($worksheetCountry) }}" x-cloak href="{{ route('visa.worksheets.blank', $worksheet) }}" target="_blank" rel="noopener"
-                               class="mt-1 mr-3 inline-flex items-center gap-1.5 text-[11px] font-bold text-primary hover:underline">
-                                <i data-lucide="file-pen-line" class="w-3.5 h-3.5"></i> Print blank {{ \App\Support\VisaWorksheets::TITLES[$worksheet] }}
-                            </a>
-                        @endforeach
-                    @endforeach
                     <p x-show="typeOptions.length && ! checklistKey" class="mt-2 text-xs text-dark/60">Choose the visa type to see its checklist.</p>
                     <ul class="mt-2 space-y-1.5 text-xs text-dark/80">
                         <li x-show="! typeOptions.length" class="flex items-start gap-2"><i data-lucide="file-check" class="w-4 h-4 shrink-0 text-primary"></i><span>Passport copy, for each traveller</span></li>
@@ -377,6 +372,12 @@
                             <li class="flex items-start gap-2" :class="row.indent ? 'pl-5 text-dark/60' : ''"><span class="w-4 h-4 shrink-0 flex items-center justify-center" aria-hidden="true"><span class="w-1.5 h-1.5 rounded-full bg-primary"></span></span><span x-text="row.label"></span></li>
                         </template>
                     </ul>
+                    <div x-show="applicationForms[checklistKey]" x-cloak class="mt-3 pt-3 border-t border-gray-200">
+                        <p class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Application form</p>
+                        <p class="mt-1 text-xs text-dark/80" x-text="(applicationForms[checklistKey] || {}).name"></p>
+                        <a :href="(applicationForms[checklistKey] || {}).url" target="_blank" rel="noopener"
+                           class="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold text-primary hover:underline"><i data-lucide="external-link" class="w-3.5 h-3.5"></i> Official link</a>
+                    </div>
                 </div>
                 <div class="rounded-2xl bg-gray-50 border border-gray-100 p-4" x-show="(assessments[destinationValue] || []).length">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Assessment checks</p>
@@ -510,7 +511,8 @@
             <button type="button" @click="go(step + 1)"
                     class="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-primary text-white font-heading font-bold text-xs hover:bg-navy transition-colors shadow-md cursor-pointer">
                 {{-- The last step is the review: nothing is sent until its own Send to Admin button, so this one just says Continue. --}}
-                <span x-text="(step === 1 ? 3 : step + 1) === titles.length - 1 ? 'Continue' : 'Continue to ' + titles[step === 1 ? 3 : step + 1]">Continue</span>
+                {{-- Step 0 ends the inquiry: the next press starts the client's application. --}}
+                <span x-text="step === 0 ? 'Start Application' : ((step === 1 ? 3 : step + 1) === titles.length - 1 ? 'Continue' : 'Continue to ' + titles[step === 1 ? 3 : step + 1])">Continue</span>
                 <i data-lucide="arrow-right" class="w-4 h-4"></i>
             </button>
         </div>

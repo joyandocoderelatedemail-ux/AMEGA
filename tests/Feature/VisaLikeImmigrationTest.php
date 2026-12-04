@@ -85,7 +85,7 @@ test('the file lists only the blank forms', function () {
 
     $this->actingAs($agent)->get($show)->assertOk()
         ->assertSee(route('visa.consent-blank'), false)->assertSee(route('visa.agreement-blank'), false)
-        ->assertSee(route('visa.worksheets.blank', 'schengen'), false)
+        ->assertDontSee(route('visa.worksheets.blank', 'schengen'), false)
         ->assertDontSee(route('visa.applications.agreement', $file), false);
 
     $file->forceFill(['approval_status' => 'approved'])->save();

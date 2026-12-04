@@ -187,7 +187,8 @@ test('a blank checklist prints for any visa type, and a file without one cannot 
     $officer = User::factory()->create(['role' => 'visa_assistance']);
 
     $this->actingAs($officer)->get(route('visa.checklists.blank', 'us_tourist_business'))->assertOk()
-        ->assertSee('US TOURIST / BUSINESS VISA CHECKLIST')->assertSee('Documents to prepare before interview (optional)')
+        ->assertSee('US B1/B2 – BUSINESS / TOURISM VISITOR VISA CHECKLIST')->assertSee('2 pieces of recent 2x2 ID pictures, taken within the past 6 months')
+        ->assertSee('DS-160 Online Nonimmigrant Visa Application Form')->assertSee('https://ceac.state.gov/GenNIV/')
         ->assertSee('Fees PHP 21,000', false)->assertDontSee('✓');
     $this->actingAs($officer)->get(route('visa.checklists.blank', 'germany_visit_relative'))->assertOk()
         ->assertSee('GERMANY VISIT RELATIVE VISA CHECKLIST');
@@ -357,4 +358,32 @@ test('a scan attached to a checklist row counts it as received, and can be remov
     $this->actingAs($officer)->deleteJson($response->json('file.delete_url'))->assertOk();
     expect(VisaApplicationDocument::find($document->id))->toBeNull()
         ->and($file->fresh(['applicants', 'documents'])->checklistMissing())->toContain('PSA birth certificate, issued within a year (late registered: baptismal certificate and Form 137) — Jane Tan');
+});
+
+test('the US offers B1/B2 and B1 Domestic Employee, each with its documents and the DS-160 to start the application', function () {
+    $officer = User::factory()->create(['role' => 'visa_assistance']);
+    $documents = fn (string $key) => collect(VisaChecklist::forIntake()['preview'][$key])->pluck('label')->all();
+
+    expect(collect(VisaChecklist::variants('USA'))->map->label->all())->toBe([
+        'us_tourist_business' => 'B1/B2 – Business / Tourism Visitor',
+        'us_b1_domestic' => 'B1 – Domestic Employee',
+    ])
+        ->and($documents('us_tourist_business'))->toBe([
+            '2 pieces of recent 2x2 ID pictures, taken within the past 6 months',
+            "Clear scanned copy of the passport biographical page, including the passport holder's signature",
+        ])
+        ->and($documents('us_b1_domestic'))->toBe([
+            '2 pieces of recent 2x2 ID pictures, taken within the past 6 months',
+            'Original Employment Contract',
+            "Clear scanned copy of the applicant's passport biographical page, including the passport holder's signature",
+            "Clear scanned copy of the employer's passport biographical page",
+        ])
+        ->and(VisaChecklist::forIntake()['forms'])->toBe([
+            'us_tourist_business' => ['name' => 'DS-160 Online Nonimmigrant Visa Application Form', 'url' => 'https://ceac.state.gov/GenNIV/'],
+            'us_b1_domestic' => ['name' => 'DS-160 Online Nonimmigrant Visa Application Form', 'url' => 'https://ceac.state.gov/GenNIV/'],
+        ]);
+
+    $this->actingAs($officer)->get(route('visa.visit.file', ['country' => 'USA']))->assertOk()
+        ->assertSee('us_b1_domestic')
+        ->assertSee('data-application-form', false)->assertSee('Start Application');
 });

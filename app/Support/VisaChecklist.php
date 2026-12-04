@@ -100,14 +100,16 @@ class VisaChecklist
 
     /**
      * The variants for the intake form: what to offer for a destination, and the
-     * applicant's rows to preview before the file exists.
+     * applicant's rows to preview before the file exists, and the online application form a visa type is made on
+     * (the US DS-160), where it has one.
      *
-     * @return array{variants: array<string, list<array{key: string, label: string, purpose: string}>>, preview: array<string, list<array{label: string, indent: bool}>>}
+     * @return array{variants: array<string, list<array{key: string, label: string, purpose: string}>>, preview: array<string, list<array{label: string, indent: bool}>>, forms: array<string, array{name: string, url: string}>}
      */
     public static function forIntake(): array
     {
         $variants = [];
         $preview = [];
+        $forms = [];
 
         foreach (config('visa_checklists') ?? [] as $country => $set) {
             foreach ($set as $key => $variant) {
@@ -130,9 +132,13 @@ class VisaChecklist
                 }
 
                 $preview[$key] = $rows;
+
+                if (isset($variant['form'])) {
+                    $forms[$key] = $variant['form'];
+                }
             }
         }
 
-        return ['variants' => $variants, 'preview' => $preview];
+        return ['variants' => $variants, 'preview' => $preview, 'forms' => $forms];
     }
 }

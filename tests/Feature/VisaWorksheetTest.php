@@ -73,13 +73,13 @@ test('no worksheet for a country without one, nor for an applicant of another fi
     $this->actingAs($officer)->get(route('visa.worksheets.print', [$schengen, $japan->applicants->first()]))->assertNotFound();
 });
 
-test('a blank Schengen worksheet prints from the new-file page', function () {
+test('a blank Schengen worksheet still prints, but the new-file page no longer links it', function () {
     $officer = worksheetOfficer();
 
     $this->actingAs($officer)->get(route('visa.worksheets.blank', 'schengen'))->assertOk()
         ->assertSee('APPLICATION FOR SCHENGEN VISA')->assertDontSee('P1234567A');
     $this->actingAs($officer)->get(route('visa.visit.file', ['country' => 'Schengen (Europe)']))
-        ->assertSee(route('visa.worksheets.blank', 'schengen'), false);
+        ->assertDontSee(route('visa.worksheets.blank', 'schengen'), false);
     $this->actingAs(User::factory()->create(['role' => 'ticketing']))->get(route('visa.worksheets.blank', 'schengen'))->assertRedirect();
 
     expect(VisaApplicant::query()->count())->toBe(0);

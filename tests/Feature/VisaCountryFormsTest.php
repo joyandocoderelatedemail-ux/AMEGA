@@ -53,7 +53,7 @@ test('a China form is filled in on the file and prints with the answers', functi
     $file->update(['status' => 'pending']);
 
     $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertOk()
-        ->assertSee('Fill in draft form')->assertSee(route('visa.worksheets.blank', 'china'), false);
+        ->assertSee('Fill in draft form')->assertDontSee(route('visa.worksheets.blank', 'china'), false);
     $this->actingAs($agent)->get(route('visa.worksheets.edit', [$file, $applicant]))->assertOk()
         ->assertSee('China visa application form')->assertSee('Contact in China')->assertSee('Travel itinerary');
 
@@ -70,14 +70,15 @@ test('a China form is filled in on the file and prints with the answers', functi
     $this->actingAs($agent)->put(route('visa.worksheets.update', [$file, $applicant]), ['form' => ['applying_for' => 'nonsense']])->assertSessionHasErrors('form.applying_for');
 });
 
-test('the wizard and the file offer every blank form of the country', function () {
+test('the wizard and the file no longer offer the outdated blank country forms', function () {
     $agent = User::factory()->create(['role' => 'visa_assistance']);
     $file = vcfFile($agent, 'Canada');
 
     $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertOk()
-        ->assertSee(route('visa.worksheets.blank', 'canada'), false)->assertSee(route('visa.worksheets.blank', 'canada_eta'), false);
+        ->assertDontSee(route('visa.worksheets.blank', 'canada'), false)->assertDontSee(route('visa.worksheets.blank', 'canada_eta'), false);
     $this->actingAs($agent)->get(route('visa.visit.file'))->assertOk()
-        ->assertSee(route('visa.worksheets.blank', 'australia_business'), false)->assertSee(route('visa.worksheets.blank', 'usa'), false);
+        ->assertDontSee(route('visa.worksheets.blank', 'australia_business'), false)->assertDontSee(route('visa.worksheets.blank', 'usa'), false)
+        ->assertDontSee('Print blank U.S. visa application form');
 });
 
 test('Step 1 shows each applicant draft form; it holds the step until filled, and prints after approval', function () {
