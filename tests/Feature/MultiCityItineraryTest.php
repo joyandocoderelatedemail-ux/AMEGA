@@ -165,3 +165,27 @@ test('the wizard asks for a flight no. and times on every multi-city segment', f
         ->toContain("'multi_city_segments[' + sidx + '][arrival_time]'")
         ->toContain("errors[key + 'flight_number']");
 });
+
+test('each multi-city segment can fly its own airline, falling back to the main one', function () {
+    Notification::fake();
+    $agent = User::factory()->create(['role' => 'ticketing']);
+    $korean = Airline::factory()->create(['name' => 'Korean Air']);
+
+    $payload = multiCityBookingPayload([1 => ['airline_id' => $korean->id]]);
+    $this->actingAs($agent)->post(route('ticketing.tickets.store'), $payload)->assertSessionHasNoErrors();
+
+    $ticket = TicketBooking::latest('id')->first();
+    $main = $ticket->airline->name;
+    expect($ticket->multi_city_segments[0]['airline_id'])->toBeNull()
+        ->and($ticket->multi_city_segments[1]['airline_id'])->toBe($korean->id)
+        ->and(array_column($ticket->itineraryLegs(), 'airline'))->toBe([$main, 'Korean Air']);
+
+    $this->actingAs($agent)->get(route('ticketing.tickets.voucher', $ticket))->assertOk()->assertSee('Korean Air');
+
+    // An airline that does not exist is refused.
+    $this->actingAs($agent)->post(route('ticketing.tickets.store'), multiCityBookingPayload([1 => ['airline_id' => 999999]]))
+        ->assertSessionHasErrors('multi_city_segments.1.airline_id');
+
+    $html = $this->actingAs($agent)->get(route('ticketing.tickets.create'))->getContent();
+    expect($html)->toContain("'multi_city_segments[' + sidx + '][airline_id]'");
+});

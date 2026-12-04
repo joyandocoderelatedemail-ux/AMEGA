@@ -919,6 +919,7 @@ class TicketBookingController extends Controller
         $need = $required ? 'required_with:multi_city_segments.*.to' : 'nullable';
 
         return [
+            'multi_city_segments.*.airline_id' => ['nullable', 'integer', Rule::exists('airlines', 'id')],
             'multi_city_segments.*.flight_number' => [$need, 'nullable', 'string', 'max:20'],
             'multi_city_segments.*.departure_time' => [$need, 'nullable', 'date_format:H:i'],
             'multi_city_segments.*.arrival_time' => [$need, 'nullable', 'date_format:H:i'],

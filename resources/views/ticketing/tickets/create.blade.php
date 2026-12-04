@@ -874,8 +874,20 @@
                                         <button type="button" x-show="!packageLock.segments" @click="removeSegment(sidx)" class="text-rose-600 hover:text-rose-800 text-xs font-bold justify-self-end">Remove</button>
                                     </div>
                                     {{-- This segment's own flight, booked on the airline's site --}}
-                                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-start">
+                                    <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-start">
                                         <span class="text-[11px] font-bold text-dark/60 uppercase tracking-wider sm:pt-2" x-text="'Flight ' + (sidx + 1)"></span>
+                                        <div>
+                                            {{-- Each segment can fly a different airline; blank means the main airline under Selected Flight --}}
+                                            <select :name="'multi_city_segments[' + sidx + '][airline_id]'" x-model="seg.airline_id" @change="saveDraft()"
+                                                    :data-error-key="'multi_city_segments.' + sidx + '.airline_id'" :aria-label="'Flight ' + (sidx + 1) + ' airline'"
+                                                    class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-dark">
+                                                <option value="" x-text="selectedAirline ? 'Same airline (' + selectedAirline.name + ')' : 'Same as main airline'"></option>
+                                                <template x-for="airline in airlines" :key="airline.id">
+                                                    <option :value="airline.id" x-text="airline.name" :selected="String(seg.airline_id || '') === String(airline.id)"></option>
+                                                </template>
+                                            </select>
+                                            <x-ticketing.field-error key="'multi_city_segments.' + sidx + '.airline_id'" />
+                                        </div>
                                         <div>
                                             <input type="text" :name="'multi_city_segments[' + sidx + '][flight_number]'" x-model="seg.flight_number" @input="saveDraft()" maxlength="20" placeholder="Flight No. (e.g. 5J 5054)" autocomplete="off"
                                                    :data-error-key="'multi_city_segments.' + sidx + '.flight_number'" :class="errors['multi_city_segments.' + sidx + '.flight_number'] ? '!border-rose-400 !bg-rose-50/60' : ''" :aria-label="'Flight ' + (sidx + 1) + ' flight number'"
@@ -961,7 +973,7 @@
                                 </div>
                             </div>
 
-                            <p x-show="formData.trip_type === 'multi_city'" class="text-[11px] text-dark/60">Each segment's flight no. and times are entered with the segment, under Multi-City Segments above.</p>
+                            <p x-show="formData.trip_type === 'multi_city'" class="text-[11px] text-dark/60">This is the main airline. Each segment's own airline, flight no. and times are entered with the segment, under Multi-City Segments above.</p>
                             <div x-show="formData.trip_type !== 'multi_city'" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                                 <span class="text-[11px] font-bold text-dark/60 uppercase tracking-wider sm:pb-3">Departing</span>
                                 <div>
@@ -2119,6 +2131,7 @@
                         <template x-for="(seg, sidx) in (formData.multi_city_segments || []).filter(s => (s.from || '').trim() || (s.to || '').trim())" :key="sidx">
                             <div class="text-xs">
                                 <span class="font-bold text-dark" x-text="(seg.from || '?') + ' → ' + (seg.to || '?')"></span>
+                                <span class="text-dark/70 ml-1" x-text="segmentAirlineName(seg)"></span>
                                 <span class="font-mono font-bold uppercase text-dark ml-1" x-text="seg.flight_number || '—'"></span>
                                 <span x-show="seg.departure_time" class="text-[11px] text-dark/60" x-text="' · ' + time12(seg.departure_time) + (seg.arrival_time ? ' → ' + time12(seg.arrival_time) : '')"></span>
                             </div>
@@ -3854,7 +3867,7 @@ function bookingWizard(config) {
             }
             // A multi-city package brings its route; each leg's date is set for this booking.
             if (pkg.trip_type === 'multi_city' && Array.isArray(pkg.multi_city_segments) && pkg.multi_city_segments.length) {
-                this.formData.multi_city_segments = pkg.multi_city_segments.map(seg => ({ from: seg.from || '', to: seg.to || '', date: '', flight_number: '', departure_time: '', arrival_time: '' }));
+                this.formData.multi_city_segments = pkg.multi_city_segments.map(seg => ({ from: seg.from || '', to: seg.to || '', date: '', airline_id: '', flight_number: '', departure_time: '', arrival_time: '' }));
             }
             if (pkg.baggage_allowance) {
                 this.addRestriction('Baggage: ' + pkg.baggage_allowance);
@@ -4236,7 +4249,7 @@ function bookingWizard(config) {
             };
             const wanted = { from: code(this.formData.origin), to: code(this.formData.arrival_airport), date: this.formData.departure_date || '' };
             if (!this.formData.multi_city_segments.length) {
-                this.formData.multi_city_segments.push({ from: '', to: '', date: '', flight_number: '', departure_time: '', arrival_time: '' });
+                this.formData.multi_city_segments.push({ from: '', to: '', date: '', airline_id: '', flight_number: '', departure_time: '', arrival_time: '' });
             }
             const leg = this.formData.multi_city_segments[0];
             ['from', 'to', 'date'].forEach(field => {
@@ -4248,8 +4261,15 @@ function bookingWizard(config) {
             this.saveDraft();
         },
 
+        /** The airline a segment flies: its own, else the main airline. */
+        segmentAirlineName(seg) {
+            const id = String(seg.airline_id || this.formData.airline_id || '');
+            const airline = this.airlines.find(a => String(a.id) === id);
+            return airline ? airline.name : '';
+        },
+
         addSegment() {
-            this.formData.multi_city_segments.push({ from: '', to: '', date: '', flight_number: '', departure_time: '', arrival_time: '' });
+            this.formData.multi_city_segments.push({ from: '', to: '', date: '', airline_id: '', flight_number: '', departure_time: '', arrival_time: '' });
             this.saveDraft();
         },
 

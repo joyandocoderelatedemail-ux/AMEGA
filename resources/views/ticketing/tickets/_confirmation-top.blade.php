@@ -51,7 +51,7 @@
                 @if ($ticket->multiCityLegs() !== [])
                     <ol class="mt-0.5 space-y-0.5">
                         @foreach ($ticket->multiCityLegs() as $leg)
-                            <li class="text-xs font-bold text-dark">{{ $loop->iteration }}. {{ $leg['from'] ?: '?' }} &rarr; {{ $leg['to'] ?: '?' }}@if ($leg['flight'] ?? null) <span class="font-mono text-dark/60">&middot; {{ $leg['flight'] }}</span>@endif</li>
+                            <li class="text-xs font-bold text-dark">{{ $loop->iteration }}. {{ $leg['from'] ?: '?' }} &rarr; {{ $leg['to'] ?: '?' }}@if ($leg['airline'] ?? null) <span class="font-normal text-dark/60">&middot; {{ $leg['airline'] }}</span>@endif @if ($leg['flight'] ?? null) <span class="font-mono text-dark/60">&middot; {{ $leg['flight'] }}</span>@endif</li>
                         @endforeach
                     </ol>
                 @else

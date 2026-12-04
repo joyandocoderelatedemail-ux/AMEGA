@@ -38,11 +38,12 @@
         };
     };
     $startStep = $errors->any() ? min(array_map($stepFor, $errors->keys())) : 1;
-    $blankLeg = ['from' => '', 'to' => '', 'date' => '', 'flight_number' => '', 'departure_time' => '', 'arrival_time' => ''];
+    $blankLeg = ['from' => '', 'to' => '', 'date' => '', 'airline_id' => '', 'flight_number' => '', 'departure_time' => '', 'arrival_time' => ''];
     $legs = old('multi_city_segments', $ticket->multi_city_segments ?: [$blankLeg, $blankLeg]);
     // Each leg has its own flight; a file saved before that kept the first leg's flight on the booking.
     $legs = collect($legs)->values()->map(function ($leg, int $index) use ($blankLeg, $ticket, $time) {
         $leg = array_merge($blankLeg, (array) $leg);
+        $leg['airline_id'] = (string) ($leg['airline_id'] ?? ''); // the picker's values are strings
         if ($index === 0 && $ticket->trip_type === 'multi_city' && blank($leg['flight_number']) && blank($leg['departure_time']) && blank($leg['arrival_time'])) {
             $leg['flight_number'] = (string) $ticket->flight_number;
             $leg['departure_time'] = $time($ticket->departure_time);
@@ -142,7 +143,7 @@
         },
         addLeg() {
             const last = this.legs[this.legs.length - 1];
-            this.legs.push({ from: last ? last.to : '', to: '', date: '', flight_number: '', departure_time: '', arrival_time: '' });
+            this.legs.push({ from: last ? last.to : '', to: '', date: '', airline_id: '', flight_number: '', departure_time: '', arrival_time: '' });
         },
      }">
 
@@ -344,7 +345,13 @@
                         </button>
                     </div>
                     {{-- This leg's own flight --}}
-                    <div class="grid grid-cols-1 sm:grid-cols-[1fr,1fr,10rem,auto] items-center gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-4 items-center gap-2">
+                        <select :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][airline_id]' : null" x-model="leg.airline_id" class="{{ $input }}" :aria-label="'Leg ' + (index + 1) + ' airline'">
+                            <option value="">Same as main airline</option>
+                            @foreach ($airlines as $airline)
+                                <option value="{{ $airline->id }}">{{ $airline->name }}</option>
+                            @endforeach
+                        </select>
                         <input type="text" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][flight_number]' : null" x-model="leg.flight_number" maxlength="20" placeholder="Flight no." class="{{ $input }} uppercase font-mono" :aria-label="'Leg ' + (index + 1) + ' flight number'">
                         <label class="flex items-center gap-2 text-xs font-semibold text-slate-600"><span class="w-14 shrink-0">Departs</span>
                             <input type="time" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][departure_time]' : null" x-model="leg.departure_time" class="{{ $input }}" :aria-label="'Leg ' + (index + 1) + ' departs'">
@@ -352,7 +359,6 @@
                         <label class="flex items-center gap-2 text-xs font-semibold text-slate-600"><span class="w-14 shrink-0">Arrives</span>
                             <input type="time" :name="tripType === 'multi_city' ? 'multi_city_segments[' + index + '][arrival_time]' : null" x-model="leg.arrival_time" class="{{ $input }}" :aria-label="'Leg ' + (index + 1) + ' arrives'">
                         </label>
-                        <span class="hidden sm:block w-10"></span>
                     </div>
                     </div>
                 </template>

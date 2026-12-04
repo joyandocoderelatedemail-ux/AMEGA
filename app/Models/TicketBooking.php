@@ -586,8 +586,32 @@ class TicketBooking extends Model
                 'flight_number' => filled($leg['flight_number'] ?? null) ? strtoupper(str_replace(' ', '', trim((string) $leg['flight_number']))) : null,
                 'departure_time' => $time($leg['departure_time'] ?? null),
                 'arrival_time' => $time($leg['arrival_time'] ?? null),
+                'airline_id' => filled($leg['airline_id'] ?? null) ? (int) $leg['airline_id'] : null,
             ])
             ->values()->all();
+    }
+
+    /** Airlines looked up for segments, by id, so a trip's legs load each one once. */
+    private array $segmentAirlines = [];
+
+    /**
+     * The airline flying a multi-city segment: its own, or the booking's lead airline when the
+     * segment has none (single-carrier trips and files saved before segments had one).
+     *
+     * @param  array<string, mixed>  $segment
+     */
+    public function segmentAirline(array $segment): ?string
+    {
+        $id = filled($segment['airline_id'] ?? null) ? (int) $segment['airline_id'] : null;
+        if ($id === null || $id === (int) $this->airline_id) {
+            return $this->airline?->name;
+        }
+
+        if (! array_key_exists($id, $this->segmentAirlines)) {
+            $this->segmentAirlines[$id] = Airline::find($id)?->name;
+        }
+
+        return $this->segmentAirlines[$id] ?? $this->airline?->name;
     }
 
     /**
@@ -603,6 +627,7 @@ class TicketBooking extends Model
         $fromBooking = ! $own && $index === 0;
 
         return [
+            'airline' => $this->segmentAirline($segment),
             'flight' => $fromBooking ? $this->flight_number : ($segment['flight_number'] ?? null),
             'departs' => self::formatFlightTime($fromBooking ? $this->departure_time : ($segment['departure_time'] ?? null)),
             'arrives' => self::formatFlightTime($fromBooking ? $this->arrival_time : ($segment['arrival_time'] ?? null)),
@@ -613,7 +638,7 @@ class TicketBooking extends Model
      * The multi-city legs in travel order: by date when every leg has one,
      * otherwise as they were entered. Empty for any other trip type.
      *
-     * @return list<array{from: string, to: string, date: ?Carbon, flight: ?string, departs: ?string, arrives: ?string}>
+     * @return list<array{from: string, to: string, date: ?Carbon, airline?: ?string, flight: ?string, departs: ?string, arrives: ?string}>
      */
     public function multiCityLegs(): array
     {
@@ -730,7 +755,7 @@ class TicketBooking extends Model
      * Each flight on the trip, in order: the outbound leg, then the return on a
      * round trip, or every segment of a multi-city trip.
      *
-     * @return list<array{from: string, to: string, date: ?Carbon, flight: ?string, departs: ?string, arrives: ?string}>
+     * @return list<array{from: string, to: string, date: ?Carbon, airline?: ?string, flight: ?string, departs: ?string, arrives: ?string}>
      */
     public function itineraryLegs(): array
     {

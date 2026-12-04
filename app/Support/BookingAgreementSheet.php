@@ -78,6 +78,7 @@ class BookingAgreementSheet
                 // A multi-city trip: each segment's own flight.
                 ? collect($ticket->multiCityLegs())->map(fn (array $leg, int $i): ?string => filled($leg['flight'])
                     ? 'Flight '.($i + 1).' ('.($leg['from'] ?: '?').' → '.($leg['to'] ?: '?').'): '.strtoupper((string) $leg['flight'])
+                        .(filled($leg['airline'] ?? null) ? ' '.$leg['airline'] : '')
                         .($leg['departs'] || $leg['arrives'] ? ' ('.implode(' – ', array_filter([$leg['departs'], $leg['arrives']])).')' : '')
                     : null)->all()
                 : [$flightLine('Departing', $ticket->flight_number, $ticket->departure_time, $ticket->arrival_time)]),

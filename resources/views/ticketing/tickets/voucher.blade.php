@@ -417,7 +417,7 @@
                             <td>{{ $segment['from'] ?? '—' }}</td>
                             <td>{{ $segment['to'] ?? '—' }}</td>
                             <td class="num">{{ $segment['date']?->format('M j, Y') ?? '—' }}</td>
-                            <td>{{ $segment['flight'] ?? '—' }}</td>
+                            <td>{{ $segment['flight'] ?? '—' }}@if ($segment['airline'] ?? null)<br><small>{{ $segment['airline'] }}</small>@endif</td>
                             <td>{{ $segment['departs'] ?? '—' }}@if ($segment['arrives'] ?? null) &ndash; {{ $segment['arrives'] }}@endif</td>
                         </tr>
                     @endforeach
