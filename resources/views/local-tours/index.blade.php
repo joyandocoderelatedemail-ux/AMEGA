@@ -2,7 +2,7 @@
 
 @section('title', 'Local Tours - AMEGA')
 
-{{-- The desk's front page: one card per tour with what is in progress on it, then the bookings. --}}
+{{-- The desk's front page: the bookings, by list, tour and search. --}}
 @php
     $control = 'h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-navy-600 focus:border-navy-600';
     $canCreate = auth()->user()->hasPermission('local_tours.create');
@@ -11,32 +11,15 @@
 @section('content')
 <div class="space-y-6">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 class="text-2xl font-bold text-slate-900">Local tour bookings</h1>
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900">Local Tours Desk</h1>
+            <p class="mt-1 text-sm text-slate-500">Day tours and resort packages &middot; {{ now()->format('l, F j, Y') }}</p>
+        </div>
         @if ($canCreate)
             <a href="{{ route('local-tours.bookings.create') }}" class="h-10 px-4 rounded-lg bg-navy-700 hover:bg-navy-800 text-white text-sm font-semibold inline-flex items-center gap-2 self-start">
                 <i data-lucide="plus" class="w-4 h-4"></i> New booking
             </a>
         @endif
-    </div>
-
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        @foreach ($tours as $card)
-            <a href="{{ route('local-tours.dashboard', ['tour' => $card['key']]) }}" @if ($tour === $card['key']) aria-current="true" @endif
-               class="bg-white rounded-xl border p-4 flex items-start gap-3 hover:border-navy-600 transition-colors {{ $tour === $card['key'] ? 'border-navy-700 ring-1 ring-navy-700' : 'border-slate-200' }}">
-                <span class="w-10 h-10 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                    <i data-lucide="{{ $card['icon'] }}" class="w-5 h-5"></i>
-                </span>
-                <span class="min-w-0">
-                    <span class="block text-sm font-semibold text-slate-900">{{ $card['label'] }}</span>
-                    <span class="mt-1.5 block text-xs text-slate-600">
-                        <strong class="text-slate-900">{{ $card['open'] }}</strong> in progress
-                        @if ($card['waiting'] > 0)
-                            <span class="text-amber-700">· {{ $card['waiting'] }} with the approver</span>
-                        @endif
-                    </span>
-                </span>
-            </a>
-        @endforeach
     </div>
 
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">

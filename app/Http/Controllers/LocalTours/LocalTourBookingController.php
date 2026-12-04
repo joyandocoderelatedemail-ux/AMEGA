@@ -49,19 +49,8 @@ class LocalTourBookingController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        // One card per tour: what is in progress on it, and how many of those wait on an approver.
-        $tours = collect(LocalTours::TOURS)->map(fn (array $info, string $key): array => [
-            'key' => $key,
-            'label' => $info['label'],
-            'icon' => $info['icon'],
-            'supplier' => $info['supplier'],
-            'open' => LocalTourBooking::where('tour', $key)->whereNotIn('status', LocalTourBooking::FINISHED_STATUSES)->count(),
-            'waiting' => LocalTourBooking::where('tour', $key)->whereNotIn('status', LocalTourBooking::FINISHED_STATUSES)->held()->count(),
-        ])->values();
-
         return view('local-tours.index', [
             'bookings' => $bookings,
-            'tours' => $tours,
             'views' => self::VIEWS,
             'view' => $view,
             'tour' => $tour,

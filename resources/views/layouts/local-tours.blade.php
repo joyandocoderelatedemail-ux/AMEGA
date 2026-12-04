@@ -9,14 +9,18 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
+    <script>
+        /* Same theme as the ticketing portal: apply the saved choice before first paint. */
+        try { if (localStorage.getItem('amega_ticketing_theme') === 'dark') document.documentElement.classList.add('dark'); } catch (e) { /* storage unavailable */ }
+    </script>
     <script src="https://unpkg.com/lucide@latest" defer></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="staff-type bg-slate-50 font-body text-slate-800 antialiased min-h-screen flex flex-col">
+<body class="portal-minimal bg-slate-50 font-body text-slate-800 antialiased min-h-screen flex flex-col">
 
     @php
         /**
@@ -63,6 +67,11 @@
                         <div class="max-w-[14rem] truncate text-sm font-semibold text-white leading-5">{{ Auth::user()->name }}</div>
                         <div class="text-xs text-white/60 leading-4">{{ Auth::user()->roleLabel() }}</div>
                     </div>
+
+                    <button type="button" id="theme-toggle" class="{{ $headerButton }} w-9" title="Switch theme" aria-label="Switch between light and dark theme">
+                        <i data-lucide="moon" class="theme-icon-moon w-4 h-4"></i>
+                        <i data-lucide="sun" class="theme-icon-sun w-4 h-4"></i>
+                    </button>
 
                     <form method="POST" action="{{ route('logout') }}" class="m-0">
                         @csrf
@@ -120,7 +129,14 @@
         [x-cloak] { display: none !important; }
     </style>
     <script>
-        document.addEventListener('DOMContentLoaded', () => window.lucide && window.lucide.createIcons());
+        document.addEventListener('DOMContentLoaded', () => {
+            window.lucide && window.lucide.createIcons();
+
+            document.getElementById('theme-toggle')?.addEventListener('click', () => {
+                const dark = document.documentElement.classList.toggle('dark');
+                try { localStorage.setItem('amega_ticketing_theme', dark ? 'dark' : 'light'); } catch (e) { /* storage unavailable */ }
+            });
+        });
         document.addEventListener('alpine:initialized', () => window.lucide && window.lucide.createIcons());
     </script>
     @include('partials._inline-validation')
