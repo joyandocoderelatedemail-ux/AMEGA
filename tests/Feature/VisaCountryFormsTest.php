@@ -153,12 +153,12 @@ test('the wizard shows the resolved Australia business form, not the tourist one
 
     $this->actingAs($agent)->post(route('visa.applications.store'), [
         'service_type' => 'visit_visa', 'client_name' => 'Biz Traveller', 'client_email' => 'biz@example.com',
-        'destination_country' => 'Australia', 'purpose' => 'business', 'processing_speed' => 'regular', 'service_fee' => 3500,
+        'destination_country' => 'Australia', 'has_inviter' => 0, 'purpose' => 'business', 'processing_speed' => 'regular', 'service_fee' => 3500,
     ])->assertSessionHasErrors('form_australia_business');
 
     $this->actingAs($agent)->post(route('visa.applications.store'), [
         'service_type' => 'visit_visa', 'client_name' => 'Biz Traveller', 'client_email' => 'biz@example.com',
-        'destination_country' => 'Australia', 'purpose' => 'business', 'processing_speed' => 'regular', 'service_fee' => 3500,
+        'destination_country' => 'Australia', 'has_inviter' => 0, 'purpose' => 'business', 'processing_speed' => 'regular', 'service_fee' => 3500,
         'form_australia_business' => ['phone' => '0917 000 0000'],
     ])->assertRedirect();
 

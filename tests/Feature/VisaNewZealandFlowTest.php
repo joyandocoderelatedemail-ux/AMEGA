@@ -82,7 +82,7 @@ test('Application Preparation shows its tick-list, and the file moves on only on
 });
 
 test('other destinations keep no tick-list, so their steps are not blocked by one', function () {
-    $file = new VisaApplication(['service_type' => 'visit_visa', 'destination_country' => 'Australia', 'status' => 'drafting']);
+    $file = new VisaApplication(['service_type' => 'visit_visa', 'destination_country' => 'Korea', 'status' => 'drafting']);
 
     expect($file->stageTasks())->toBe([])->and($file->untickedTasks())->toBe([]);
 });

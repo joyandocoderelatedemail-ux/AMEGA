@@ -31,7 +31,7 @@ function savedVisaFile(object $test, User $user, array $overrides = []): VisaApp
         'service_type' => 'visit_visa',
         'client_name' => 'Jane Tan',
         'client_email' => 'jane@example.com',
-        'destination_country' => 'Japan',
+        'destination_country' => 'Japan', 'has_inviter' => 0,
         'purpose' => 'tourist',
         'processing_speed' => 'regular',
         'service_fee' => 3500,
@@ -137,7 +137,7 @@ test('an approved file saved unchanged stays approved; a real change sends it ba
     $file = savedVisaFile($this, $agent);
     $file->forceFill(['approval_status' => 'approved'])->save();
     $payload = [
-        'service_type' => 'visit_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Japan',
+        'service_type' => 'visit_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Japan', 'has_inviter' => 0,
         'purpose' => 'tourist', 'processing_speed' => 'regular', 'service_fee' => 3500,
     ];
 
@@ -419,7 +419,7 @@ test('a denied file is listed under Denied, not Released', function () {
 
 test('every step-by-step service ends the same way on a denied result', function (string $service) {
     $agent = visaAgent();
-    $file = VisaApplication::create(['reference' => 'VSA-D-'.$service, 'client_name' => 'Denied Dee', 'client_email' => 'dee@example.com', 'service_type' => $service, 'status' => 'result', 'created_by' => $agent->id, 'destination_country' => 'Japan', 'total_amount' => 1000, 'amount_paid' => 1000, 'approval_status' => 'approved', 'result' => 'denied']);
+    $file = VisaApplication::create(['reference' => 'VSA-D-'.$service, 'client_name' => 'Denied Dee', 'client_email' => 'dee@example.com', 'service_type' => $service, 'status' => 'result', 'created_by' => $agent->id, 'destination_country' => 'Korea', 'total_amount' => 1000, 'amount_paid' => 1000, 'approval_status' => 'approved', 'result' => 'denied']);
 
     $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertOk()
         ->assertSee('Finish')->assertDontSee('Release file')->assertSee('Email the client: '.VisaApplication::SERVICE_LABELS[$service].' denied');

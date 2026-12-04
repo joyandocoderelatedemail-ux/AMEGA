@@ -10,7 +10,7 @@ function fileAtStage(User $officer, string $status, array $changes = []): VisaAp
 {
     $file = VisaApplication::create(array_merge([
         'reference' => 'VSA-'.fake()->unique()->numerify('####'), 'client_name' => 'Jane Tan', 'service_type' => 'visit_visa',
-        'destination_country' => 'Japan', 'status' => $status, 'created_by' => $officer->id, 'total_amount' => 5600, 'amount_paid' => 0,
+        'destination_country' => 'Korea', 'status' => $status, 'created_by' => $officer->id, 'total_amount' => 5600, 'amount_paid' => 0,
     ], $changes));
     $file->applicants()->create(['applicant_number' => 1, 'is_primary' => true, 'first_name' => 'Jane', 'last_name' => 'Tan']);
 

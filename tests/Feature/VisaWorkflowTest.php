@@ -43,7 +43,7 @@ function openVisaFile(TestCase $test, User $officer, array $overrides = []): Vis
         'client_name' => 'Jane Tan',
         'client_email' => 'jane@example.com',
         'client_phone' => '+63 900 000 0000',
-        'destination_country' => 'Japan',
+        'destination_country' => 'Japan', 'has_inviter' => 0,
         'purpose' => 'tourist',
         'processing_speed' => 'regular',
         'service_fee' => 3500,
@@ -88,11 +88,11 @@ test('visa officer can open a visit visa counter file', function () {
 
 test('a visit visa to Australia is recorded as needing no appearance', function () {
     $australia = openVisaFile($this, visaOfficer(), ['destination_country' => 'Australia']);
-    $japan = openVisaFile($this, visaOfficer(), ['destination_country' => 'Japan']);
+    $korea = openVisaFile($this, visaOfficer(), ['destination_country' => 'Korea']);
 
     expect($australia->needsAppearance())->toBeFalse();
     expect($australia->requires_appearance)->toBeFalse();
-    expect($japan->needsAppearance())->toBeTrue();
+    expect($korea->needsAppearance())->toBeTrue();
 });
 
 test('the rush surcharge is taken from the published schedule not the form', function () {
@@ -158,7 +158,7 @@ test('a local passporting job does not require an embassy', function () {
 test('a visit visa file advances only as each stage is done', function () {
     Storage::fake(DocumentStorage::diskName());
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer, ['service_fee' => 3500, 'visa_fee' => 2100, 'amount_paid' => 0]);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'Singapore', 'service_fee' => 3500, 'visa_fee' => 2100, 'amount_paid' => 0]);
     $advance = fn () => $this->actingAs($officer)->post(route('visa.applications.advance', $application));
     $record = fn (array $data = []) => $this->actingAs($officer)->post(route('visa.applications.stage', $application), $data);
 
@@ -231,7 +231,7 @@ test('a visit visa file advances only as each stage is done', function () {
 
 test('a country has no ticked steps: Step 1 waits only for the draft forms, and the tick action is gone', function () {
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer, ['destination_country' => 'Canada', 'service_fee' => 3500]);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'Canada', 'has_inviter' => 0, 'service_fee' => 3500]);
     $advance = fn () => $this->actingAs($officer)->post(route('visa.applications.advance', $application));
 
     // Nothing to tick: the page shows no step list and no checkboxes for the country.
@@ -252,7 +252,7 @@ test('a country has no ticked steps: Step 1 waits only for the draft forms, and 
 
 test('a requested additional document holds the file at drafting until it is received', function () {
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer, ['service_fee' => 3500, 'amount_paid' => 3500]);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'Korea', 'service_fee' => 3500, 'amount_paid' => 3500]);
     $application->update(['status' => 'drafting', 'drafted_by' => $officer->id, 'drafted_at' => now()]);
     $application->documents()->create(['document_type' => 'application_form', 'checklist_item' => VisaApplication::DRAFTED_FORM, 'file_path' => 'x/form.pdf', 'original_name' => 'form.pdf', 'status' => 'uploaded']);
 
@@ -578,7 +578,7 @@ test('a counter file can be updated', function () {
     $this->actingAs($officer)->put(route('visa.applications.update', $application), [
         'service_type' => 'visit_visa',
         'client_name' => 'Jane Tan-Reyes',
-        'destination_country' => 'Japan',
+        'destination_country' => 'Japan', 'has_inviter' => 0,
         'purpose' => 'business',
         'processing_speed' => 'regular',
         'service_fee' => 4000,
@@ -657,6 +657,7 @@ test('an admin can work the visa counter', function () {
         'service_type' => 'visit_visa',
         'client_name' => 'Admin Opened',
         'destination_country' => 'Canada',
+        'has_inviter' => 0,
         'purpose' => 'family',
         'processing_speed' => 'regular',
         'form_canada' => ['phone' => '0917 000 0000'],
@@ -689,7 +690,7 @@ test('the fee breakdown is loaded as per-person country prices', function () {
 
 test('the visa fee is billed with the service fee', function () {
     $application = openVisaFile($this, visaOfficer(), [
-        'destination_country' => 'Japan',
+        'destination_country' => 'Japan', 'has_inviter' => 0,
         'service_fee' => 7000,
         'visa_fee' => 4200,
         'amount_paid' => 0,
@@ -813,6 +814,7 @@ test('a Non-Immigrant file opens from the step 1 form with no processing, paymen
         'service_type' => 'visit_visa',
         'client_name' => 'Jane Tan',
         'destination_country' => 'Canada',
+        'has_inviter' => 0,
         'purpose' => 'tourist',
         'pax' => 1,
         'service_fee' => 6500,
@@ -853,7 +855,7 @@ test('a Non-Immigrant file shows the Fees box only at Draft Form & Approval and 
 test('Official Website Encoding waits for the tick; a copy of the submitted application is optional', function () {
     Storage::fake(DocumentStorage::diskName());
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'Korea']);
     $application->update(['status' => 'drafting']);
     $upload = fn (array $files) => $this->actingAs($officer)->post(route('visa.applications.forms.store', $application), ['forms' => $files]);
 

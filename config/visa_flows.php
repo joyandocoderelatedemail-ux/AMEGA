@@ -58,4 +58,68 @@ return [
         'stage_tasks' => true,
     ],
 
+    // Canada Visa Application Process (November 2026). Its 13 stages fit the steps here: assessment, category and
+    // checklist (1-3), payment and agreement (4), documents (5), the IRCC account and online application prepared
+    // with the client (6-9, ticked off in config/visa_playbooks.php), the government fee, submission and biometrics
+    // (10-11), then monitoring and the result (12-13). Biometrics are only sometimes asked for, so they are ticked
+    // off at submission rather than required as an embassy appearance.
+    'Canada' => [
+        'stages' => ['pending', 'agreement', 'requirements', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Initial Assessment',
+            1 => 'Visa Category Selection & Admin Approval',
+            2 => 'Payment & Service Agreement',
+            3 => 'Document Collection & Submission Monitoring',
+            4 => 'Account Creation & Application Preparation',
+            5 => 'Government Fee Payment, Submission & Biometrics',
+            6 => 'Application Monitoring & Final Result',
+        ],
+        'document_statuses' => true,
+        'pays_visa_fee' => true,
+        'appearance' => false,
+        'asks_inviter' => true,
+        'stage_tasks' => true,
+    ],
+
+    // Japan Visa Application Step-by-Step Process Flow (December 2026). Its 12 steps fit the stages here: assessment,
+    // sub-category and checklist (1-3), payment and agreement, documents received and reviewed (4), the MOFA forms,
+    // letters and final quality check (5-9, ticked off in config/visa_playbooks.php), submission and follow-ups
+    // (10-11), then passport release (12). Japan asks for no appearance, and the client pays at the visa centre.
+    'Japan' => [
+        'stages' => ['pending', 'agreement', 'requirements', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Initial Assessment',
+            1 => 'Sub-Category Selection & Admin Approval',
+            2 => 'Payment & Service Agreement',
+            3 => 'Receiving & Review of Documents',
+            4 => 'Form Preparation & Final Quality Check',
+            5 => 'Submission & Monitoring',
+            6 => 'Passport Release & Client Notification',
+        ],
+        'appearance' => false,
+        'asks_inviter' => true,
+        'stage_tasks' => true,
+    ],
+
+    // Australia Visa Step-by-Step Guide (December 2026). Here the documents come in and are reviewed before the payment
+    // and agreement (steps 1-3); then the ImmiAccount application, saved, checked with the client and uploaded (4-7,
+    // ticked off in config/visa_playbooks.php); submission with the AUD 250 visa fee AMEGA pays (8); biometrics only
+    // when the embassy asks (9); and the result (10).
+    'Australia' => [
+        'stages' => ['pending', 'requirements', 'agreement', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Sub-Category Selection',
+            1 => 'Initial Assessment & Admin Approval',
+            2 => 'Document Collection & Review',
+            3 => 'Payment & Service Agreement',
+            4 => 'ImmiAccount & Application',
+            5 => 'Submission, Visa Fee & Biometrics',
+            6 => 'Visa Result',
+        ],
+        'document_statuses' => true,
+        'pays_visa_fee' => true,
+        'appearance' => false,
+        'asks_inviter' => true,
+        'stage_tasks' => true,
+    ],
 ];

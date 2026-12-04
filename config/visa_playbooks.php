@@ -40,69 +40,94 @@ return [
         ],
     ],
 
-    'Australia' => [
-        'portal' => 'ImmiAccount',
-        'fees' => ['Visa fee: AUD 202.80 (Subclass 600)'],
+    // Japan Visa Application Process Flow (December 2026), steps 4 to 12.
+    'Japan' => [
+        'portal' => 'Japan Visa Application Centre (authorized submission channel)',
+        'fees' => ['Visa centre service fee: as charged by the Japan Visa Application Centre'],
         'tasks' => [
-            'pending' => $assessment,
             'requirements' => [
-                'cover_page' => 'Cover page prepared',
+                'docs_reviewed' => 'Documents checked for consistency: names, dates, addresses, passport details, travel dates, occupation and funding; anything missing, unclear, expired or conflicting asked about',
             ],
             'drafting' => [
-                'immi_account' => 'ImmiAccount created and draft application started',
-                'draft_sent' => 'Draft sent to the applicant to check and confirm the details',
-                'docs_scanned' => 'All documents scanned and saved to the Google Drive',
-                'docs_uploaded' => 'All documents uploaded to the ImmiAccount',
-                'finalized' => 'Application finalized with the visa officer or consultant and the applicant',
+                'form_drafted' => 'MOFA Visa Application Form drafted exactly as the passport shows, and reviewed with the client before signature',
+                'guarantee' => 'Letter of Guarantee drafted and signed by the guarantor, or not applicable',
+                'itinerary' => 'MOFA Travel Itinerary prepared: one row per day with activity plan, contact and accommodation',
+                'purpose_letters' => 'Invitation letter and other purpose letters prepared, or not applicable',
+                'quality_check' => 'Final quality check: form, guarantee, itinerary, invitation and documents agree; signatures and photos in place',
             ],
             'lodged' => [
-                'submitted_paid' => 'Application submitted and the visa fee paid (AUD 202.80)',
-                'bio_request' => 'Biometric request (s257A) received',
-                'bio_scheduled' => "Biometrics (VFS Australia Makati) and medical (St. Luke's) scheduled",
-                'attended' => 'Applicant appeared for biometrics and the medical',
+                'receipt_kept' => 'Application submitted through the authorized channel; receipt or tracking reference kept',
+                'monitored' => 'Application monitored; any request for documents or clarification answered',
             ],
             'result' => [
-                'visa_checked' => 'Visa details checked on the visa advice; the applicant has a copy',
+                'visa_checked' => 'Visa checked: name, passport number, validity, number of entries and permitted stay (or the refusal explained)',
+                'client_notified' => 'Client notified and the passport released',
             ],
         ],
         'notes' => [
-            'pending' => ['If the sponsor is a citizen, collect their bank certificate and statement.'],
-            'drafting' => ['Before submitting, the applicant needs three documents: Immi Account, s257A, and the Australia VFS biometrics appointment. Submit the receipt before the documents.'],
-            'lodged' => ['Applicants must attend biometrics and the medical every day the appointment runs.'],
-            'result' => ['If a notification asks for another document, add it under Additional documents and upload it to the ImmiAccount.'],
+            'drafting' => [
+                'Use the official MOFA forms (Visa Application Form, Letter of Guarantee, Travel Itinerary); do not alter their wording or omit fields.',
+                'MOFA visa forms: https://www.mofa.go.jp/j_info/visit/visa/visaforms/index.html',
+            ],
+            'lodged' => [
+                'Embassy of Japan in the Philippines, visa information: https://www.ph.emb-japan.go.jp/itpr_en/visa.html',
+                'Do not promise the client a specific approval date.',
+            ],
+        ],
+    ],
+
+    // Australia Visa Step-by-Step Guide (December 2026), steps 4 to 10.
+    'Australia' => [
+        'portal' => 'ImmiAccount',
+        'fees' => ['Visa fee: AUD 250.00, paid online on submission (AMEGA pays it, after the admin approves it)'],
+        'tasks' => [
+            'drafting' => [
+                'immi_account' => 'ImmiAccount created',
+                'application_started' => 'Visa application started in the ImmiAccount for the selected sub-category',
+                'saved_verified' => 'Application form saved and checked with the applicant; corrections and added details made',
+                'docs_uploaded' => 'Verified supporting documents uploaded to the ImmiAccount application',
+            ],
+            'lodged' => [
+                'biometrics' => 'Biometrics booked and done (first-time applicants, or when the Australian Embassy asks), or not required',
+            ],
+            'result' => [
+                'monitored' => 'ImmiAccount and application status monitored until the visa result',
+            ],
+        ],
+        'notes' => [
+            'drafting' => ['Create the ImmiAccount here: https://online.immi.gov.au/lusc/login'],
+            'lodged' => ['Submit the application and pay the visa fee of AUD 250.00.'],
         ],
     ],
 
     'Canada' => [
-        'portal' => 'IRCC portal (GCKey)',
-        'fees' => ['Visa fee: CAD 100', 'Biometric fee: CAD 85'],
+        'portal' => 'IRCC online account (IRCC portal; Permanent Residence portal for PR)',
+        'fees' => ['Government visa fee and, where asked, the biometric fee: paid online on submission (AMEGA pays them, after the admin approves it)'],
         'tasks' => [
-            'pending' => $assessment,
-            'requirements' => [
-                'cover_page' => 'Cover page prepared',
-            ],
             'drafting' => [
-                'ircc_account' => 'IRCC account (GCKey) created',
-                'draft_started' => 'Draft application started on the IRCC portal',
-                'draft_sent' => 'Draft sent to the applicant to check and confirm the details',
-                'docs_scanned' => 'All documents scanned and saved to the Google Drive',
-                'docs_uploaded' => 'All documents uploaded to the IRCC portal',
-                'finalized' => 'Application finalized with the visa officer or consultant and the applicant',
+                'ircc_account' => 'Official IRCC online account created or accessed for the applicant',
+                'form_prepared' => "Online application completed with the applicant's personal, employment, financial, travel and sponsor information",
+                'docs_uploaded' => 'Verified supporting documents uploaded to the IRCC portal, clear, complete and in the correct sections',
+                'client_review' => 'Application sent to the client for checking, corrections made, and the client confirmed it',
             ],
             'lodged' => [
-                'submitted_paid' => 'Application submitted; visa fee (CAD 100) and biometric fee (CAD 85) paid',
-                'bio_request' => 'Biometric request notification received',
-                'bio_scheduled' => 'Biometrics scheduled (VFS Canada Makati)',
-                'attended' => 'Applicant appeared for biometrics',
+                'biometrics_checked' => 'Biometrics checked: appointment scheduled and attended, or not required',
+                'additional_requirements' => 'Additional requirements (medical examination, further documents) monitored, or none asked for',
             ],
             'result' => [
-                'visa_checked' => 'Visa details checked on the returned passport',
+                'monitored' => 'Application monitored on the IRCC account and the applicant told of any required action',
             ],
         ],
         'notes' => [
+            'drafting' => [
+                'IRCC account information: https://www.canada.ca/en/immigration-refugees-citizenship/services/application/ircc-accounts.html',
+                'IRCC portal: https://portal-portail.apps.cic.gc.ca/',
+                'Permanent Residence portal: https://prson-srpel.apps.cic.gc.ca/en/login',
+            ],
+            'lodged' => ['Confirm the government visa fee, pay it, and submit the application through the correct IRCC portal only once the client has confirmed it.'],
             'result' => [
-                'Check the IRCC portal every day. If a notification asks for another document, add it under Additional documents and upload it.',
-                'On a "Passport request" notice, advise the applicant to submit the original passport at VFS Makati.',
+                'APPROVED: inform the applicant and assist with the next steps according to IRCC instructions.',
+                'REFUSED: inform the applicant, review the official refusal letter, and explain the decision.',
             ],
         ],
     ],

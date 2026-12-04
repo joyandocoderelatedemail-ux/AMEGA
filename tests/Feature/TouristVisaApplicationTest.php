@@ -716,7 +716,7 @@ test('the wizard saves a Non-Immigrant file through the usual intake, priced fro
 
     $this->actingAs($officer)->post(route('visa.applications.store'), [
         'service_type' => 'visit_visa', 'client_name' => 'Maria Santos', 'client_email' => 'maria@example.com',
-        'destination_country' => 'Japan', 'purpose' => 'tourist', 'processing_speed' => 'regular', 'pax' => 2,
+        'destination_country' => 'Japan', 'has_inviter' => 0, 'purpose' => 'tourist', 'processing_speed' => 'regular', 'pax' => 2,
         'service_fee' => 4000, 'visa_fee' => 7200, 'insurance_fee' => 0, 'etravel_fee' => 0,
     ])->assertRedirect();
 

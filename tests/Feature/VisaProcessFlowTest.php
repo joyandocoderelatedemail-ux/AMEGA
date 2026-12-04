@@ -25,7 +25,7 @@ function vpfFile(User $agent, array $file = []): VisaApplication
 {
     return VisaApplication::withoutGlobalScopes()->forceCreate($file + [
         'reference' => 'VSA-'.fake()->unique()->numerify('####'), 'created_by' => $agent->id, 'service_type' => 'visit_visa',
-        'status' => 'agreement', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Japan',
+        'status' => 'agreement', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Korea',
         'approval_status' => 'approved', 'reviewed_at' => now(), 'service_fee' => 3000, 'visa_fee' => 2000, 'total_amount' => 5000, 'amount_paid' => 0,
     ]);
 }
@@ -66,6 +66,8 @@ test('Step 4 needs the appointment and biometrics dates with an embassy appearan
     $this->actingAs($agent)->post(route('visa.applications.stage', $japan), ['lodged_at' => now()->toDateString()])->assertSessionHasErrors(['appointment_at', 'biometrics_at']);
 
     $australia = vpfFile($agent, ['status' => 'lodged', 'amount_paid' => 5000, 'destination_country' => 'Australia', 'requires_appearance' => false]);
+    // Australia's own flow has AMEGA pay the visa fee before submission.
+    $australia->forceFill(['visa_paid_out_at' => now()])->save();
     $this->actingAs($agent)->post(route('visa.applications.stage', $australia), ['lodged_at' => now()->toDateString()])->assertSessionHas('success');
     // The dates are not asked for (the country's own steps, such as Australia's biometrics ticks, still are).
     expect($australia->fresh()->lodged_at)->not->toBeNull()
