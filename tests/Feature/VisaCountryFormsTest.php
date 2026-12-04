@@ -109,6 +109,7 @@ test('Step 1 shows each applicant draft form; it holds the step until filled, an
 
 test('the wizard requires the draft form filled in before the file can be sent to the admin', function () {
     $agent = User::factory()->create(['role' => 'visa_assistance']);
+    offerVisaDestinations('China', 'Dubai');
 
     // No draft form data at all: refused, and nothing is created.
     $this->actingAs($agent)->post(route('visa.applications.store'), [
@@ -140,6 +141,7 @@ test('the wizard requires the draft form filled in before the file can be sent t
 
 test('an admin opening a Non-Immigrant file must fill in the draft form too', function () {
     $admin = User::factory()->create(['role' => 'admin']);
+    offerVisaDestinations('Korea');
 
     $this->actingAs($admin)->post(route('visa.applications.store'), [
         'service_type' => 'visit_visa', 'client_name' => 'Admin Client', 'destination_country' => 'Korea',

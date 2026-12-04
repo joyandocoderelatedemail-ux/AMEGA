@@ -122,4 +122,65 @@ return [
         'asks_inviter' => true,
         'stage_tasks' => true,
     ],
+
+    // Schengen Visa General Application Process Flow (December 2026), for every Schengen country (its checklists are
+    // per country). Its 12 steps fit the stages here: visa type and main destination (type selection, 2), the
+    // assessment (1), the checklist and document tracking (3) before registration and payment (4), the form and the
+    // client's review (5-6), the appointment, final preparation, release and briefing and the submission at the visa
+    // center (7-10), then monitoring and the decision (11-12). The applicant appears for biometrics.
+    'Schengen (Europe)' => [
+        'stages' => ['pending', 'requirements', 'agreement', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Visa Type & Main Destination',
+            1 => 'Initial Assessment & Admin Approval',
+            2 => 'Document Checklist & Tracking',
+            3 => 'Registration & Payment',
+            4 => 'Form Preparation & Client Review',
+            5 => 'Appointment, Final Preparation & Submission',
+            6 => 'Monitoring & Visa Decision',
+        ],
+        'document_statuses' => true,
+        'appearance' => true,
+        'asks_inviter' => true,
+        'stage_tasks' => true,
+    ],
+
+    // A long-term (over 90 days) Schengen country visa, the Type D / MVV / residence permit of each Schengen country
+    // checklist: the Schengen process says it follows the destination's national process, not the short-stay one.
+    // A visa type takes it with 'flow' => 'Schengen National Visa' (config/visa_checklists.php).
+    'Schengen National Visa' => [
+        'stages' => ['pending', 'requirements', 'agreement', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Visa Type & National Process',
+            1 => 'Eligibility Assessment & Admin Approval',
+            2 => 'Document Checklist & Tracking',
+            3 => 'Registration & Payment',
+            4 => 'National Application & Prior Authorization',
+            5 => 'Embassy Appointment & Submission',
+            6 => 'Monitoring & Decision',
+        ],
+        'document_statuses' => true,
+        'appearance' => true,
+        'asks_inviter' => true,
+        'stage_tasks' => true,
+    ],
+
+    // USA: the office's US B1/B2 and B1 Domestic Employee checklists (December 2026), run the UAE way (the user's
+    // model flow): admin approval, payment and agreement, documents, the DS-160 and appointment account, then the
+    // visa fee AMEGA pays (agent asks, admin approves, cashier pays) before the biometrics and interview.
+    'USA' => [
+        'stages' => ['pending', 'agreement', 'requirements', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Visa Type Selection',
+            1 => 'Initial Assessment & Admin Approval',
+            2 => 'Payment & Service Agreement',
+            3 => 'Document Collection',
+            4 => 'DS-160 & Appointment Account',
+            5 => 'Visa Fee, Appointment & Interview',
+            6 => 'Result & Passport Release',
+        ],
+        'pays_visa_fee' => true,
+        'appearance' => true,
+        'stage_tasks' => true,
+    ],
 ];

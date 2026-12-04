@@ -9,6 +9,7 @@ use App\Models\SrrvApplication;
 use App\Models\SrrvRenewal;
 use App\Models\User;
 use App\Models\VisaApplication;
+use App\Models\VisaPricingTier;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -199,5 +200,19 @@ function immigrationCasesArePaid(): void
             $case->fee ??= 1000;
             $case->amount_paid ??= $case->fee;
         });
+    }
+}
+
+/**
+ * For tests that open files for a destination the office no longer offers (Korea, China, a plain country with no flow):
+ * offer it again in this test, as an admin would by switching its price back on.
+ */
+function offerVisaDestinations(string ...$countries): void
+{
+    foreach ($countries as $country) {
+        VisaPricingTier::updateOrCreate(
+            ['service_type' => 'visit_visa', 'label' => "Visit Visa — {$country}"],
+            ['country' => $country, 'amount' => 3500, 'service_fee' => 3500, 'visa_fee' => 0, 'currency' => 'PHP', 'is_active' => true, 'needs_review' => false, 'sort_order' => 99],
+        );
     }
 }

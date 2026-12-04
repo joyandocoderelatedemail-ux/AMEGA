@@ -705,7 +705,7 @@ test('a new Non-Immigrant file is a wizard: Step 0 Overview, then client, countr
         ->assertSee('Who can apply?')->assertSee('How to apply?')->assertSee('Official Website Encoding')->assertSee('the client is emailed when it is ready for release.')
         // A visa extension in the Philippines is the Immigration desk's Visa Extension service.
         ->assertDontSee(route('visa.tourist-visa.create'), false)
-        ->assertSee('Japan')->assertSee('Australia')->assertSee('Other country')
+        ->assertSee('Japan')->assertSee('Australia')->assertDontSee('Other country')
         ->assertDontSee('Narnia')
         ->assertSee('action="'.route('visa.applications.store').'"', false)->assertSee('name="service_type" value="visit_visa"', false);
 });
@@ -796,8 +796,7 @@ test('Step 0 tells the client the requirements right away, for the countries tha
         ->assertSee('data-step0-requirements', false)->assertSee('Documents the client needs')->assertSee('Print checklist')
         ->getContent();
 
-    // The Step 0 country list holds only the countries with a checklist (Dubai is priced but has none).
+    // The Step 0 country list holds only offered countries with a checklist (Dubai is priced but has none; Korea is not offered).
     preg_match('/<select id="req_country".*?<\/select>/s', $html, $picker);
-    expect($picker[0])->toContain('<option value="Japan">')->toContain('<option value="Schengen (Europe)">')
-        ->not->toContain('Dubai');
+    expect($picker[0])->toContain('<option value="Japan">')->not->toContain('Dubai')->not->toContain('Korea');
 });

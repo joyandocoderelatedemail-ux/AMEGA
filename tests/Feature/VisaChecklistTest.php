@@ -85,7 +85,9 @@ test('a destination with checklists asks for the visa type, and the type sets th
     $open(['checklist_key' => 'canada_tourist'])->assertSessionHasErrors('checklist_key');
     $open([])->assertSessionHasErrors('purpose');
 
-    // A destination with no checklist keeps the plain purpose.
+    // A destination with no checklist keeps the plain purpose; one not offered is refused.
+    $open(['destination_country' => 'Narnia', 'purpose' => 'business'])->assertSessionHasErrors('destination_country');
+    offerVisaDestinations('Dubai');
     $open(['destination_country' => 'Dubai', 'purpose' => 'business'])->assertSessionHasNoErrors();
     expect(VisaApplication::latest('id')->firstOrFail())->checklist_key->toBeNull()->purpose->toBe('business');
 });
@@ -113,7 +115,7 @@ test('the receiving documents step requires no documents: it waits only for the 
     $officer = User::factory()->create(['role' => 'visa_assistance']);
 
     // Every destination alike, with or without a country checklist: no document is required.
-    foreach ([['Korea', 'korea_tourist'], ['USA', null], ['Dubai', null]] as [$country, $key]) {
+    foreach ([['Korea', 'korea_tourist'], ['Dubai', null]] as [$country, $key]) {
         $file = checklistFile($officer, $country, $key);
 
         expect($file->missingDocuments())->toBe([])->and($file->requiredDocuments())->toBe([])
@@ -190,7 +192,7 @@ test('a blank checklist prints for any visa type, and a file without one cannot 
         ->assertSee('DS-160 Online Nonimmigrant Visa Application Form')->assertSee('https://ceac.state.gov/GenNIV/')
         ->assertSee('Fees PHP 21,000', false)->assertDontSee('✓');
     $this->actingAs($officer)->get(route('visa.checklists.blank', 'germany_visit_relative'))->assertOk()
-        ->assertSee('GERMANY VISIT RELATIVE VISA CHECKLIST');
+        ->assertSee('GERMANY VISITING FRIENDS / RELATIVES – SELF-FUNDED VISA CHECKLIST');
     $this->actingAs($officer)->get(route('visa.checklists.blank', 'mars_tourist'))->assertNotFound();
 
     $file = checklistFile($officer, 'Dubai', null);
@@ -385,4 +387,17 @@ test('the US offers B1/B2 and B1 Domestic Employee, each with its documents and 
     $this->actingAs($officer)->get(route('visa.visit.file', ['country' => 'USA']))->assertOk()
         ->assertSee('us_b1_domestic')
         ->assertSee('data-application-form', false)->assertSee('Start Application');
+});
+
+test('a new Non-Immigrant file goes only to an offered destination; Korea, China and the UK are not offered', function () {
+    $officer = User::factory()->create(['role' => 'visa_assistance']);
+
+    foreach (['Korea', 'China', 'United Kingdom'] as $country) {
+        $this->actingAs($officer)->post('/visa-assistance/applications', [
+            'service_type' => 'visit_visa', 'client_name' => 'Jane Tan', 'destination_country' => $country, 'purpose' => 'tourist', 'service_fee' => 3500,
+        ])->assertSessionHasErrors(['destination_country' => 'Choose one of the destinations offered.']);
+    }
+
+    $this->actingAs($officer)->get(route('visa.visit.file'))->assertOk()
+        ->assertDontSee('Other country')->assertDontSee('"country":"Korea"', false);
 });

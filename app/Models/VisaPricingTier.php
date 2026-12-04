@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Support\Schengen;
 use App\Support\VisaFlow;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 /**
  * Counter fee schedule. Editable from the admin panel so a price change needs
@@ -57,6 +59,25 @@ class VisaPricingTier extends Model
     /**
      * The per-country visit visa prices from the fee breakdown, in sheet order.
      */
+    /**
+     * The destinations offered, one rate each: the Schengen rate stands for each Schengen country with checklists,
+     * named "Netherlands (Schengen)" and so on.
+     *
+     * @return Collection<int, self>
+     */
+    public static function destinationRates(): Collection
+    {
+        return static::countryRates()->get()->unique('country')->flatMap(fn (self $rate) => $rate->country === Schengen::REGION
+            ? collect(Schengen::destinations())->map(fn (string $name) => tap($rate->replicate(), fn (self $copy) => $copy->country = $name))
+            : [$rate])->values();
+    }
+
+    /** A destination's published rate: a Schengen country takes the Schengen rate. */
+    public static function rateFor(?string $country): ?self
+    {
+        return static::countryRates()->where('country', Schengen::region($country))->first();
+    }
+
     public function scopeCountryRates($query)
     {
         return $query->published()
@@ -73,7 +94,7 @@ class VisaPricingTier extends Model
     {
         $label = VisaFlow::durationLabel($country, $days);
 
-        return $label ? static::countryRates()->where('country', $country)->where('label', 'like', "%({$label})")->first() : null;
+        return $label ? static::countryRates()->where('country', Schengen::region($country))->where('label', 'like', "%({$label})")->first() : null;
     }
 
     public function scopeForService($query, string $serviceType)

@@ -41,7 +41,7 @@
                     Estimated price <strong>{{ $application->currency }} {{ number_format((float) $application->total_amount, 2) }}</strong>
                     Add every applicant on the file in <strong>Applicants</strong> below.
                 </p>
-                @if ($playbook = \App\Support\VisaPlaybook::for($application->destination_country))
+                @if ($playbook = \App\Support\VisaPlaybook::for($application->flowKey()))
                     <p class="mt-2 text-xs text-dark/70"><span class="font-bold text-dark">Portal:</span> {{ $playbook['portal'] }}@foreach ($playbook['fees'] as $fee) &middot; {{ $fee }}@endforeach</p>
                 @endif
 
@@ -596,7 +596,7 @@
 
     @if ($application->usesSteps() && ! $application->isFeeFirst())
         @php
-            $playbookNotes = \App\Support\VisaPlaybook::notes($application->destination_country, $status);
+            $playbookNotes = \App\Support\VisaPlaybook::notes($application->flowKey(), $status);
         @endphp
         @foreach ($playbookNotes as $note)
             <p class="mt-3 text-[11px] text-dark/60 flex items-start gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i><span>{{ $note }}</span></p>

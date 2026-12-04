@@ -64,7 +64,7 @@ class VisaWorksheets
     /** The worksheet for a file's destination, or null when there is none yet. */
     public static function forCountry(?string $country): ?string
     {
-        return self::COUNTRIES[(string) $country] ?? null;
+        return self::COUNTRIES[(string) Schengen::region($country)] ?? null;
     }
 
     /**

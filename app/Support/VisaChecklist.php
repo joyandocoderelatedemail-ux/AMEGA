@@ -26,7 +26,16 @@ class VisaChecklist
      */
     public static function find(?string $country, ?string $key): ?array
     {
-        return $key ? self::variants($country)[$key] ?? null : null;
+        if (! $key) {
+            return null;
+        }
+
+        // A file opened on the whole region, before each Schengen country was its own destination, keeps its list.
+        if ($country === Schengen::REGION && ($found = self::findByKey($key)) && Schengen::covers($found[0])) {
+            return $found[1];
+        }
+
+        return self::variants($country)[$key] ?? null;
     }
 
     /**
@@ -52,7 +61,7 @@ class VisaChecklist
      */
     public static function title(string $country, array $variant): string
     {
-        $short = ['Schengen (Europe)' => 'Schengen', 'United Kingdom' => 'UK', 'USA' => 'US'][$country] ?? $country;
+        $short = ['Schengen (Europe)' => 'Schengen', 'United Kingdom' => 'UK', 'USA' => 'US'][$country] ?? Schengen::country($country);
         $name = str_contains($variant['label'], ':') ? str_replace(':', '', $variant['label']) : $short.' '.$variant['label'];
 
         return mb_strtoupper($name.' Visa Checklist');

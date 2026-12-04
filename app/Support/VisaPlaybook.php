@@ -13,7 +13,7 @@ class VisaPlaybook
      */
     public static function for(?string $country): ?array
     {
-        $playbook = $country ? (config('visa_playbooks') ?? [])[$country] ?? null : null;
+        $playbook = $country ? (config('visa_playbooks') ?? [])[Schengen::region($country)] ?? null : null;
 
         return is_array($playbook) ? $playbook : null;
     }

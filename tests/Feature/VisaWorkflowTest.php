@@ -38,6 +38,9 @@ function visaCashierPays(TestCase $test, VisaApplication $application, float $am
  */
 function openVisaFile(TestCase $test, User $officer, array $overrides = []): VisaApplication
 {
+    // Korea and a plain country (Singapore) stand in for a destination with no flow of its own.
+    offerVisaDestinations('Korea', 'Singapore');
+
     $payload = array_merge([
         'service_type' => 'visit_visa',
         'client_name' => 'Jane Tan',
@@ -672,9 +675,10 @@ test('the fee breakdown is loaded as per-person country prices', function () {
     $rates = VisaPricingTier::countryRates()->get()->keyBy('country');
 
     expect($rates->keys()->all())->toBe([
-        'Canada', 'USA', 'Korea', 'Japan', 'New Zealand', 'Schengen (Europe)',
-        'China', 'United Arab Emirates', 'United Kingdom', 'Australia',
+        'Canada', 'USA', 'Japan', 'New Zealand', 'Schengen (Europe)', 'United Arab Emirates', 'Australia',
     ]);
+    // Korea, China and the UK are kept but not offered until the office sends their checklists.
+    expect(VisaPricingTier::where('service_type', 'visit_visa')->whereIn('country', ['Korea', 'China', 'United Kingdom'])->where('is_active', true)->exists())->toBeFalse();
     // The UAE is priced by visa duration: a 30-day and a 60-day row.
     expect(VisaPricingTier::countryRates()->where('country', 'United Arab Emirates')->pluck('label')->all())
         ->toBe(['Visit Visa — United Arab Emirates (30 days)', 'Visit Visa — United Arab Emirates (60 days)']);
@@ -782,7 +786,7 @@ test('a file without applicants can add its client in one click', function () {
 
 test('each Non-Immigrant stage shows only what belongs to it', function () {
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer, ['destination_country' => 'USA', 'service_fee' => 9600, 'visa_fee' => 11400]);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'Korea', 'service_fee' => 9600, 'visa_fee' => 11400]);
     $stages = VisaApplication::SERVICE_STAGES['visit_visa'];
 
     foreach ($stages as $index => $stage) {
@@ -798,13 +802,13 @@ test('each Non-Immigrant stage shows only what belongs to it', function () {
 
     $application->update(['status' => 'pending']);
     $this->actingAs($officer)->get(route('visa.applications.show', $application))
-        ->assertSee('DS-160 (CEAC)')->assertSee('Estimated price', false);
+        ->assertSee('Estimated price', false);
 
     $application->update(['status' => 'drafting']);
     $this->actingAs($officer)->get(route('visa.applications.show', $application))
         ->assertSee('Details encoded on official website')->assertDontSee('Second assessment')
-        // The USA's own steps are no longer a ticked list.
-        ->assertDontSee('USA steps')->assertDontSee('DS-160 drafted through CEAC')->assertDontSee('of 4 done');
+        // A destination without its own flow has no ticked list.
+        ->assertDontSee('Korea steps')->assertDontSee('of 4 done');
 });
 
 test('a Non-Immigrant file opens from the step 1 form with no processing, payment or add-on fields', function () {
@@ -923,4 +927,17 @@ test('the service list colours a released file green, a denied one red, one with
     // As on the Immigration list: navy once it is with the embassy.
     $html = $this->actingAs($admin)->get(route('visa.services', 'visit_visa'))->assertOk()->getContent();
     expect($html)->toContain('bg-emerald-50 text-emerald-800')->toContain('bg-rose-50 text-rose-800')->toContain('bg-amber-50 text-amber-800')->toContain('bg-navy-50 text-navy-700');
+});
+
+test('the USA has its own flow: its tick-lists are enforced and AMEGA pays the visa fee before the interview', function () {
+    $file = new VisaApplication(['service_type' => 'visit_visa', 'destination_country' => 'USA', 'status' => 'drafting']);
+
+    expect($file->stepTitles())->toBe([
+        'Visa Type Selection', 'Initial Assessment & Admin Approval', 'Payment & Service Agreement', 'Document Collection',
+        'DS-160 & Appointment Account', 'Visa Fee, Appointment & Interview', 'Result & Passport Release',
+    ])
+        ->and($file->flowRule('pays_visa_fee'))->toBeTrue()
+        ->and($file->needsAppearance())->toBeTrue()
+        ->and($file->untickedTasks())->toContain('DS-160 drafted through CEAC (Application ID and security question saved)')
+        ->and(array_keys($file->stageTasks('lodged')))->not->toContain('fee_paid');
 });

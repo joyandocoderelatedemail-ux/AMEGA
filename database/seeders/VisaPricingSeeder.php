@@ -18,6 +18,9 @@ use Illuminate\Database\Seeder;
  */
 class VisaPricingSeeder extends Seeder
 {
+    /** Non-Immigrant destinations not offered until the office sends their flow or checklist (December 2026). */
+    public const NOT_OFFERED = ['Korea', 'China', 'United Kingdom'];
+
     public function run(): void
     {
         // [country, service fee, visa fee / expenses, inclusions, processing time, notes, duration (a country priced by it)]
@@ -115,7 +118,8 @@ class VisaPricingSeeder extends Seeder
                     'service_type' => $tier['service_type'],
                     'label' => $tier['label'],
                 ],
-                $tier + ['currency' => 'PHP', 'is_active' => true]
+                // Destinations without the office's own flow or checklist yet are kept but not offered.
+                $tier + ['currency' => 'PHP', 'is_active' => ! in_array($tier['country'] ?? null, self::NOT_OFFERED, true) || $tier['service_type'] !== 'visit_visa']
             );
         }
     }

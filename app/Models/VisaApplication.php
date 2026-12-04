@@ -334,10 +334,19 @@ class VisaApplication extends Model
         ];
     }
 
+    /**
+     * The name this file's flow and tick-lists are kept under: the visa type's own (a long-term Schengen visa follows
+     * the national process), otherwise the destination's.
+     */
+    public function flowKey(): ?string
+    {
+        return $this->checklist()['flow'] ?? $this->destination_country;
+    }
+
     /** The destination's own Non-Immigrant flow (config/visa_flows.php), or null for the standard one. */
     public function flow(): ?array
     {
-        return $this->service_type === 'visit_visa' ? VisaFlow::for($this->destination_country) : null;
+        return $this->service_type === 'visit_visa' ? VisaFlow::for($this->flowKey()) : null;
     }
 
     /** One rule of the destination's flow. */
@@ -357,7 +366,7 @@ class VisaApplication extends Model
             return [];
         }
 
-        return VisaPlaybook::for($this->destination_country)['tasks'][$stage ?? $this->status] ?? [];
+        return VisaPlaybook::for($this->flowKey())['tasks'][$stage ?? $this->status] ?? [];
     }
 
     /**

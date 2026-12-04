@@ -162,7 +162,8 @@
                             <label for="req_country" class="{{ $label }}">Country</label>
                             <select id="req_country" x-model="choice" @change="countryChanged()" class="{{ $field }}">
                                 <option value="">Select a country</option>
-                                @foreach (array_keys($intake['variants']) as $checklistCountry)
+                                {{-- Offered destinations only, in the Country list's order. --}}
+                                @foreach ($countryRates->pluck('country')->filter(fn ($name) => isset($intake['variants'][$name])) as $checklistCountry)
                                     <option value="{{ $checklistCountry }}">{{ $checklistCountry }}</option>
                                 @endforeach
                             </select>
@@ -311,12 +312,10 @@
                         <template x-for="rate in countryRates" :key="rate.country">
                             <option :value="rate.country" x-text="rate.country" :selected="choice === rate.country"></option>
                         </template>
-                        <option value="__other" :selected="choice === '__other'">Other country&hellip;</option>
                     </select>
-                    <input x-show="choice === '__other'" x-cloak type="text" x-model="otherDestination" placeholder="Type the country" aria-label="Other destination country" class="{{ $field }} mt-2">
                     <input type="hidden" name="destination_country" :value="destinationValue">
                     <p x-show="problems.destination" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.destination"></p>
-                    <p class="mt-1 text-[11px] text-dark/50">Australia and New Zealand need no embassy appearance.</p>
+                    <p class="mt-1 text-[11px] text-dark/50">Only the destinations with the office's own flow and checklist are offered.</p>
                 </div>
                 <div>
                     <label class="{{ $label }}" x-text="typeOptions.length ? 'Visa type *' : 'Purpose *'">Purpose *</label>
@@ -537,7 +536,8 @@
             ...state,
             titles,
             step: startStep,
-            choice: state.destination ? (listed ? state.destination : '__other') : '',
+            choice: listed ? state.destination : '',
+            // A file already open on a destination no longer offered keeps it until another is picked.
             otherDestination: listed ? '' : state.destination,
             speed: state.rush ? 'rush' : 'regular',
             term: '',
@@ -574,7 +574,7 @@
 
                 return rates.find(rate => rate.country === this.choice) || null;
             },
-            get destinationValue() { return this.choice === '__other' ? this.otherDestination.trim() : this.choice; },
+            get destinationValue() { return this.choice || (this.otherDestination || '').trim(); },
             // The destination's application form, Australia's business visa form for a business trip: mirrors
             // VisaWorksheets::resolve() so the Draft Form step shows the same form the file is saved with.
             get draftWorksheetKey() {

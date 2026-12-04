@@ -11,7 +11,7 @@ class VisaFlow
     /** @return array<string, mixed>|null */
     public static function for(?string $country): ?array
     {
-        return $country ? (config('visa_flows') ?? [])[$country] ?? null : null;
+        return $country ? (config('visa_flows') ?? [])[Schengen::region($country)] ?? null : null;
     }
 
     /** One setting of the destination's flow, or $default when it has none. */

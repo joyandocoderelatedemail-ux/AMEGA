@@ -55,7 +55,7 @@ class VisaApplicationController extends Controller
     private const LOOKUP_LIMIT = 6;
 
     /** Plainer wording for the Non-Immigrant visa type, which is a checklist or a purpose. */
-    private const MESSAGES = ['purpose.required_without' => 'Choose the visa type.'];
+    private const MESSAGES = ['purpose.required_without' => 'Choose the visa type.', 'destination_country.in' => 'Choose one of the destinations offered.'];
 
     /**
      * Display the counter file directory with filters.
@@ -221,7 +221,7 @@ class VisaApplicationController extends Controller
         $client = $request->filled('client') ? User::where('role', 'client')->find($request->integer('client')) : null;
 
         return view($this->stepService($request) !== 'visit_visa' ? 'visa-assistance.visit-visa.e-visa-wizard' : 'visa-assistance.visit-visa.wizard', [
-            'countryRates' => VisaPricingTier::countryRates()->get()->unique('country')->values(),
+            'countryRates' => VisaPricingTier::destinationRates(),
             'serviceType' => $this->stepService($request),
             'serviceLabel' => VisaApplication::SERVICE_LABELS[$this->stepService($request)],
             'picked' => $client ? $this->lookupClient($client, $this->stepService($request)) : null,
@@ -1390,7 +1390,7 @@ class VisaApplicationController extends Controller
         $named = max(1, $application->applicants->count());
         // A destination priced by visa duration (the UAE) is priced by the file's own duration.
         $price = (float) (VisaPricingTier::forDuration($application->destination_country, $application->visa_duration_days)?->amount
-            ?? VisaPricingTier::countryRates()->where('country', $application->destination_country)->value('amount'));
+            ?? VisaPricingTier::rateFor($application->destination_country)?->amount);
         $priced = $price > 0 ? ((float) $application->service_fee + (float) $application->visa_fee) / $price : 0;
 
         return $priced > $named && floor($priced) === $priced ? (int) $priced : $named;
@@ -1669,7 +1669,7 @@ class VisaApplicationController extends Controller
     {
         return [
             // One entry per country: the UAE has a row per visa duration.
-            'countryRates' => VisaPricingTier::countryRates()->get()->unique('country')->values(),
+            'countryRates' => VisaPricingTier::destinationRates(),
             'eVisaRate' => (float) (VisaPricingTier::published()
                 ->forService('e_visa')
                 ->orderBy('sort_order')
@@ -1703,7 +1703,11 @@ class VisaApplicationController extends Controller
         }
 
         if ($serviceType === 'visit_visa') {
-            $rules['destination_country'] = ['required', 'string', 'max:255'];
+            // A new file goes only to a destination the office offers (an active country price, each with its own
+            // flow or checklist); a file already open keeps its destination.
+            $rules['destination_country'] = request()->routeIs('visa.applications.store')
+                ? ['required', 'string', Rule::in(VisaPricingTier::destinationRates()->pluck('country')->all())]
+                : ['required', 'string', 'max:255'];
             $rules['checklist_key'] = ['nullable', 'string', 'max:100'];
             $rules['visa_duration_days'] = ['nullable', 'integer'];
             $rules['has_inviter'] = ['nullable', 'boolean'];

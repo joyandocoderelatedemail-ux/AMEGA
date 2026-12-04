@@ -134,7 +134,7 @@ return [
 
     'USA' => [
         'portal' => 'DS-160 (CEAC) and U.S. Travel Docs',
-        'fees' => ['Visa fee: USD 185 or PHP 11,100, paid at the designated bank (RCBC)'],
+        'fees' => ['Visa fee: USD 185, paid at the designated bank (RCBC); AMEGA pays it after the admin approves the payment'],
         'tasks' => [
             'pending' => $assessment,
             'requirements' => [
@@ -149,7 +149,6 @@ return [
                 'draft_sent' => 'Draft sent to the applicant to check and confirm the details',
             ],
             'lodged' => [
-                'fee_paid' => 'Visa fee paid and the payment receipt kept',
                 'appointment_booked' => 'Biometric and interview appointment scheduled; confirmation page printed',
                 'docs_prepared' => 'Appointment documents prepared: DS-160 confirmation, fee receipt, appointment page, passport, 2 pcs 2x2 pictures',
                 'briefing_booked' => 'Briefing / practice interview with the visa consultant booked (2 weeks before the interview)',
@@ -164,32 +163,72 @@ return [
         ],
     ],
 
+    // Schengen Visa General Application Process Flow (December 2026).
     'Schengen (Europe)' => [
-        'portal' => 'VFS Global, TLS contact or BLS International',
-        'fees' => [],
+        'portal' => 'VFS Global, BLS International, TLScontact or direct embassy submission',
+        'fees' => ['Visa fee and the visa center service charges: coordinated at the appointment'],
         'tasks' => [
             'pending' => [
-                'country_identified' => 'Schengen country identified: the main destination (longest stay), or the first point of entry if the stays are equal',
-                'portal_checked' => 'Official visa center website and application platform checked (VFS Global, TLS contact or BLS International)',
-            ] + $assessment,
-            'requirements' => [
-                'cover_page' => 'Cover page prepared',
+                'country_identified' => 'Main destination confirmed: the only country, the country of the main purpose or longest stay, or the first entry if the stays are equal',
+                'background_assessed' => "Applicant's personal, employment and financial background assessed; self-funded or sponsored decided",
+                'history_checked' => 'Previous Schengen visas and any refusals checked',
+                'insurance_arranged' => 'Travel insurance arranged by AMEGA, or the client\'s own checked against the requirements',
+            ],
+            'agreement' => [
+                'registered' => 'Client registered and a group chat created',
             ],
             'drafting' => [
-                'requirements_checked' => 'Visa requirements checked and all documents arranged in 2 sets (1 original, 1 photocopy)',
+                'form_prepared' => 'Application form prepared, details encoded, and supporting documents organized for the visa type',
+                'client_confirmed' => 'Details sent to the client for review, corrections made, and the client confirmed before booking',
             ],
             'lodged' => [
-                'appointment_booked' => 'Appointment scheduled at the Visa Application Center or embassy',
-                'client_notified' => 'Applicant notified 3-5 days before; documents released, reviewed and the process explained at the Amega office',
-                'attended' => 'Applicant appeared at the Visa Application Center',
+                'platform_registered' => 'Registered on the submission channel (VFS Global, BLS International, TLScontact or the embassy) and the appointment confirmed',
+                'final_check' => 'Final document check: organized per embassy requirements and complete and ready for submission',
+                'released_briefed' => 'Documents released to the client and briefed on the appointment, biometrics and interview',
+                'submitted' => 'Documents submitted at the appointment and the confirmation / tracking number recorded',
             ],
             'result' => [
-                'visa_checked' => 'Visa details checked on the returned passport',
-                'cfo_pdos' => 'CFO or PDOS appointment set',
+                'monitored' => 'Application monitored; additional document requests handled and passport tracking recorded',
+                'visa_checked' => 'Visa checked (validity, entries, permitted stay) or the refusal reasons recorded, and the client notified',
+                'cfo_pdos' => 'CFO or PDOS appointment set, if applicable',
             ],
         ],
         'notes' => [
+            'pending' => ['A long-term visa (over 90 days) follows the destination country\'s national process, not the short-stay Schengen procedure.'],
             'lodged' => ['After the documents are submitted, processing usually takes 10 to 45 calendar days or more, depending on volume.'],
+            'result' => ['If refused, explain possible next steps such as reapplication or appeal where applicable.'],
+        ],
+    ],
+
+    // A long-term Schengen country visa (Type D / MVV / residence permit): the destination's national process.
+    'Schengen National Visa' => [
+        'portal' => "The destination's national authority and its embassy or visa center",
+        'fees' => ['National visa fee: as set by the destination, paid at the embassy or visa center'],
+        'tasks' => [
+            'pending' => [
+                'authority_confirmed' => "National process confirmed with the destination's authority (IND, Swedish Migration Agency, cantonal migration office, Italian immigration office, France-Visas Type D or the German Embassy)",
+                'eligibility_checked' => "Family reunification eligibility checked: the sponsor's nationality or residence status and the relationship qualify",
+            ],
+            'agreement' => [
+                'registered' => 'Client registered and a group chat created',
+            ],
+            'drafting' => [
+                'national_form' => "National visa or residence permit application prepared on the authority's form or portal",
+                'prior_authorization' => 'Prior authorization (Nulla Osta, IND decision, residence permit approval) obtained, or not required',
+                'client_confirmed' => 'Details sent to the client for review, corrections made, and the client confirmed',
+            ],
+            'lodged' => [
+                'appointment_confirmed' => 'Embassy or visa center appointment confirmed',
+                'final_check' => 'Final document check: complete and organized per the national visa checklist',
+                'submitted' => 'Documents submitted at the appointment and the confirmation / tracking number recorded',
+            ],
+            'result' => [
+                'monitored' => 'Application monitored with the embassy and the national authority; additional requests handled',
+                'decision_recorded' => 'Decision recorded and the client notified',
+            ],
+        ],
+        'notes' => [
+            'pending' => ['This is the national (Type D) process of the destination, not the short-stay Schengen procedure: the Schengen main-destination rule does not apply, and its own authority decides.'],
         ],
     ],
 ];
