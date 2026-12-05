@@ -53,6 +53,16 @@ class Conversation extends Model
         return $this->belongsTo(User::class);
     }
 
+    /**
+     * Chats the client started: at least one message from them, or a request for an agent. Opening the chat window
+     * saves a conversation before anyone types, so those empty ones are left out of the staff's lists.
+     */
+    public function scopeStarted(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $started) => $started->where('status', 'pending_agent')
+            ->orWhereHas('messages', fn (Builder $messages) => $messages->where('sender_type', 'guest')));
+    }
+
     public function scopeOpen(Builder $query): Builder
     {
         return $query->whereIn('status', ['open', 'pending_agent']);

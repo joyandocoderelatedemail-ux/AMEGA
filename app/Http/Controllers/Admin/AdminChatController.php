@@ -26,7 +26,7 @@ class AdminChatController extends Controller
         $status = $request->query('status', 'all');
         $search = $request->query('search', '');
 
-        $query = Conversation::query()
+        $query = Conversation::started()
             ->with(['latestMessage', 'user', 'assignedAgent'])
             ->withCount(['messages as unread_count' => function ($q) {
                 $q->where('sender_type', 'guest')->where('is_read', false);
@@ -57,11 +57,11 @@ class AdminChatController extends Controller
 
         // Overall Chat Metrics
         $stats = [
-            'total' => Conversation::count(),
-            'open' => Conversation::open()->count(),
-            'pending' => Conversation::pendingAgent()->count(),
-            'closed' => Conversation::closed()->count(),
-            'mine' => Conversation::where('assigned_agent_id', Auth::id())->count(),
+            'total' => Conversation::started()->count(),
+            'open' => Conversation::started()->open()->count(),
+            'pending' => Conversation::started()->pendingAgent()->count(),
+            'closed' => Conversation::started()->closed()->count(),
+            'mine' => Conversation::started()->where('assigned_agent_id', Auth::id())->count(),
             'unread' => Conversation::whereHas('messages', function ($q) {
                 $q->where('sender_type', 'guest')->where('is_read', false);
             })->count(),

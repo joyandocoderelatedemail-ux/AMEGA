@@ -89,3 +89,21 @@ test('a quick question saves its auto-reply so agents see it', function () {
     $this->postJson('/chat/send', ['guest_token' => $token, 'message' => 'Hi', 'quick_question_id' => 999])
         ->assertOk()->assertJson(['reply' => null]);
 });
+
+test('a chat window opened but never written in is not listed for the staff', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $silent = guestToken();
+    $talking = guestToken();
+
+    // Opening the chat saves a conversation; only one of the two guests writes.
+    $this->postJson('/chat/init', ['guest_token' => $silent])->assertOk();
+    $this->postJson('/chat/init', ['guest_token' => $talking])->assertOk();
+    $this->postJson('/chat/send', ['guest_token' => $talking, 'message' => 'Hello', 'guest_name' => 'Juan Dela Cruz', 'guest_email' => 'juan@gmail.com'])->assertOk();
+
+    $response = $this->actingAs($admin)->getJson(route('admin.chats.index'))->assertOk();
+    $listed = collect($response->json('conversations'))->pluck('id');
+
+    expect($listed->all())->toBe([Conversation::where('guest_token', $talking)->value('id')])
+        ->and($response->json('stats.total'))->toBe(1)
+        ->and(Conversation::count())->toBe(2);
+});
