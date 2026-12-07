@@ -76,7 +76,7 @@
                                 <img src="{{ \App\Support\WebImage::url($dest->image) }}" alt="{{ $dest->name }}" loading="lazy" class="w-full h-full object-cover transition-transform duration-600">
                                 <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
                                 <div class="absolute top-4 left-4">
-                                    <span class="text-xs font-bold tracking-widest uppercase px-3 py-1.5 rounded-full bg-primary/10 text-primary border border-primary/20">International</span>
+                                    <span class="text-xs font-bold tracking-widest uppercase px-3 py-1.5 rounded-full bg-white/90 text-primary">International</span>
                                 </div>
                                 <div class="absolute bottom-4 left-4 right-4">
                                     <h4 class="font-heading text-xl font-bold text-white">{{ $dest->name }}</h4>

@@ -5,13 +5,13 @@ use App\Support\WebImage;
 
 test('the About section names the associations AMEGA is a member of, after the accreditations', function () {
     $html = $this->get('/')->assertOk()->assertSee('Member of')
-        ->assertSeeInOrder(['Fully Licensed &amp; Regulatory Compliant', 'Department of Tourism', 'Bureau of Immigration', 'Philippine Retirement Authority', 'Clark Development Corporation', 'Member of', 'Alliance of Travel and Tour Agencies of Pampanga', 'Philippine Travel Agencies Association', 'Hotels &amp; Restaurants Association in Pampanga Inc.'], false)
+        ->assertSeeInOrder(['Fully Licensed &amp; Regulatory Compliant', 'Department of Tourism', 'Bureau of Immigration', 'Philippine Retirement Authority', 'Clark Development Corporation', 'Member of', 'Alliance of Travel and Tour Agencies of Pampanga', 'Philippine Travel Agencies Association', 'Hotels &amp; Restaurants Association in Pampanga Inc.', 'Tourism Promotions Board Philippines'], false)
         ->getContent();
 
-    foreach (['attap.png', 'ptaa.png', 'harp.jpg'] as $logo) {
+    foreach (['accreditation/dot.png', 'accreditation/bi.jpg', 'accreditation/pra.jpg', 'accreditation/attap.jpg', 'accreditation/ptaa.jpg', 'logoapproved/harp.jpg', 'accreditation/tpb.jpg'] as $logo) {
         // Shown as a small web copy of the logo.
-        expect($html)->toContain(e(WebImage::url('images/logoapproved/'.$logo, WebImage::LOGO)))
-            ->and(file_exists(public_path('images/logoapproved/'.$logo)))->toBeTrue();
+        expect($html)->toContain(e(WebImage::url('images/'.$logo, WebImage::LOGO)))
+            ->and(file_exists(public_path('images/'.$logo)))->toBeTrue();
     }
 });
 

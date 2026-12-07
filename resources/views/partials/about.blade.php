@@ -67,19 +67,19 @@
                 @php
                     $accreditations = [
                         [
-                            'logo' => asset('images/logoapproved/Department_of_Tourism_(DOT).svg.webp'),
+                            'logo' => \App\Support\WebImage::url('images/accreditation/dot.png', \App\Support\WebImage::LOGO),
                             'title' => 'Department of Tourism',
                             'alt' => 'Department of Tourism (DOT) logo',
                             'desc' => 'Accredited travel and tour agency for domestic and international tours.'
                         ],
                         [
-                            'logo' => \App\Support\WebImage::url('images/logoapproved/Bureau_of_Immigration_PH_2022.png', \App\Support\WebImage::LOGO),
+                            'logo' => \App\Support\WebImage::url('images/accreditation/bi.jpg', \App\Support\WebImage::LOGO),
                             'title' => 'Bureau of Immigration',
                             'alt' => 'Bureau of Immigration (BI) logo',
                             'desc' => 'Assistance with visa extensions, permits and other immigration documents.'
                         ],
                         [
-                            'logo' => \App\Support\WebImage::url('images/logoapproved/PhilipineretirementAutorityLogo.jpg', \App\Support\WebImage::LOGO),
+                            'logo' => \App\Support\WebImage::url('images/accreditation/pra.jpg', \App\Support\WebImage::LOGO),
                             'title' => 'Philippine Retirement Authority',
                             'alt' => 'Philippine Retirement Authority (PRA) logo',
                             'desc' => 'Assistance with Special Resident Retiree\'s Visa (SRRV) applications and renewals.'
@@ -109,11 +109,12 @@
                 <p class="font-body font-normal text-dark/60 text-sm mt-2 max-w-2xl mx-auto">Amega Travel and Tours Services is an active member of the travel and hospitality associations of Pampanga and the Philippines.</p>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-4xl mx-auto">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 @foreach ([
-                    ['images/logoapproved/attap.png', 'ATTAP', 'Alliance of Travel and Tour Agencies of Pampanga', 'Integrity in tourism since 1996.'],
-                    ['images/logoapproved/ptaa.png', 'PTAA', 'Philippine Travel Agencies Association', 'The national travel association.'],
+                    ['images/accreditation/attap.jpg', 'ATTAP', 'Alliance of Travel and Tour Agencies of Pampanga', 'Integrity in tourism since 1996.'],
+                    ['images/accreditation/ptaa.jpg', 'PTAA', 'Philippine Travel Agencies Association', 'The national travel association.'],
                     ['images/logoapproved/harp.jpg', 'HARP', 'Hotels & Restaurants Association in Pampanga Inc.', 'The hospitality association of Pampanga.'],
+                    ['images/accreditation/tpb.jpg', 'TPB', 'Tourism Promotions Board Philippines', 'The tourism marketing agency of the Philippines.'],
                 ] as [$logo, $badge, $title, $desc])
                     <div class="p-6 rounded-2xl bg-white border border-gray-200 shadow-card hover:border-primary/30 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col items-center text-center group">
                         <div class="w-24 h-24 mb-5 flex items-center justify-center p-3 rounded-2xl bg-gray-50 group-hover:bg-primary/5 border border-gray-100 group-hover:border-primary/20 transition-all duration-300">

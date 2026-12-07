@@ -80,7 +80,8 @@ export default {
                     700: '#636F00',
                     800: '#424B00',
                     900: '#242A00',
-                    DEFAULT: '#A9BD00',
+                    // #A9BD00 on the staff side; .public-site in app.css sets the lighter #CFE13C.
+                    DEFAULT: 'rgb(var(--accent, 169 189 0) / <alpha-value>)',
                     light: '#C4D800',
                     dark: '#859500',
                     deep: '#636F00',
@@ -94,7 +95,7 @@ export default {
                     'green-deep': '#636F00',
                     'green-darker': '#424B00',
                     'green-deepest': '#242A00',
-                    red: '#D51C00',
+                    red: '#DC2626',
                     'red-dark': '#951000',
                     'red-deep': '#5A0600',
                 },
