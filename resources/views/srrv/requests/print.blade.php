@@ -76,7 +76,7 @@
 @if ($file->hasFees() && ! $conversion)
     <div class="box">
         <h2>BREAKDOWN OF FEES</h2>
-        <div class="row"><span>PRA Service Fee: <b>US$ {{ number_format((float) $file->fee_usd, 2) }}</b> &nbsp;+&nbsp; Bureau of Immigration Fee: <b>₱{{ number_format((float) $file->fee_php, 2) }}</b> ({{ $file->detail('members', 1) }} member{{ $file->detail('members', 1) > 1 ? 's' : '' }})</span></div>
+        <div class="row"><span>PRA Service Fee: <b>US$ {{ number_format((float) $file->fee_usd, 2) }}</b> &nbsp;+&nbsp; Bureau of Immigration Fee: <b>₱{{ number_format($file->biFee(), 2) }}</b> ({{ $file->detail('members', 1) }} member{{ $file->detail('members', 1) > 1 ? 's' : '' }})</span></div>
     </div>
 @else
     <div class="row"><span>Evaluated by: ______________________ &nbsp; Date completed: ______________ &nbsp; Ocular inspection date: {{ $file->detail('ocular_inspection_on') ?: '______________' }}</span></div>

@@ -15,12 +15,13 @@
         1 => 'Submit the application and supporting documents to the Philippine Retirement Authority. Record the PRA reference number and upload a photo or scan as proof of submission.',
         2 => 'Upload the proofs of the visa deposit and the payment verification.',
         3 => 'Where the PRA stands with the application. Withdrawn or Declined closes the file.',
-        4 => 'Receive the approved SRRV documentation and coordinate its release to the client.',
-        5 => 'Turn over the SRRV documents to the client. This releases the file.',
+        4 => 'The retiree appears in person at the PRA and takes the oath. Record the date once it is done.',
+        5 => 'Receive the approved SRRV documentation and coordinate its release to the client.',
+        6 => 'Turn over the SRRV documents to the client. This releases the file.',
     ];
-    $firstDocument = [1 => 'Proof of submission', 2 => 'Proof of visa deposit'];
+    $firstDocument = [1 => 'Proof of submission', 2 => 'Proof of visa deposit', 4 => 'Oath taking photo'];
     $continueLabels = [1 => 'Save & Continue to Visa Deposit and Payment Verification', 2 => 'Save & Continue to PRA Evaluation and Processing',
-        3 => 'Save & Continue to Document Receive', 4 => 'Save & Continue to Client Turnover of Documents', 5 => 'Turn Over to Client & Release'];
+        3 => 'Save & Continue to Oath Taking', 4 => 'Save & Continue to Document Receive', 5 => 'Save & Continue to Client Turnover of Documents', 6 => 'Turn Over to Client & Release'];
     // After a refused save, its step keeps what was typed.
     $old = fn (int $n, string $key, $default = null) => (int) old('step') === $n ? old($key, $default) : $default;
 
@@ -31,7 +32,7 @@
     $secondary = 'inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-white border border-gray-200 text-dark/70 font-heading font-bold text-xs hover:border-gray-300 transition-colors';
 
     // PRA steps stay open once approved: the approved-details lock notice is hidden here.
-    // Request edit / Reopen lives in the Step 4 header instead (standalone forms at the bottom).
+    // Request edit / Reopen lives in the Step 5 header instead (standalone forms at the bottom).
     $praApprover = auth()->user()?->can('srrv.approve');
     $praReleased = $a->isReleasedLocked();
     $praApprovedLock = ! $praReleased && ! $praApprover && $a->isFeeFirst() && $a->approval_status === \App\Models\SrrvApplication::APPROVAL_APPROVED;
@@ -82,7 +83,7 @@
                                     <h2 class="font-heading text-sm font-extrabold text-dark mb-1">{{ $title }}</h2>
                                     <p class="text-[11px] text-dark/50">{{ $descriptions[$n] }}</p>
                                 </div>
-                                @if ($n === 4)
+                                @if ($n === 5)
                                     @if ($praApprover && $praReleased)
                                         <button type="submit" form="pra-reopen-form"
                                                 onclick="return confirm(@js('Reopen '.$a->reference.'?'));"
@@ -100,7 +101,7 @@
                                         </button>
                                     @endif
                                 @endif
-                                @if ($n === 5)
+                                @if ($n === 6)
                                     {{-- A link, not a button: the fieldset disables buttons once the file is released, and the notice is sent then. --}}
                                     <a href="#pra-turnover-notice" role="button"
                                        @click.prevent="$dispatch('open-notice', 'srrv-pra-turnover'); $nextTick(() => document.getElementById('pra-turnover-notice').scrollIntoView({ behavior: 'smooth', block: 'start' }))"
@@ -109,7 +110,7 @@
                                     </a>
                                 @endif
                             </div>
-                            @if ($n === 4 && $praShowRequestEdit)
+                            @if ($n === 5 && $praShowRequestEdit)
                                 <div id="pra-edit-box" class="{{ $errors->has('reason') ? '' : 'hidden ' }}rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
                                     <label for="pra-edit-reason" class="block text-[11px] font-bold text-amber-900">Which approved detail needs to change, and why?</label>
                                     <textarea id="pra-edit-reason" name="reason" form="pra-request-edit-form" rows="3" maxlength="1000" required placeholder="For example: the passport number was typed wrong."
@@ -122,7 +123,7 @@
                                     </div>
                                 </div>
                             @endif
-                            @if ($n === 4 && $praHasRequest && $a->edit_request_note)
+                            @if ($n === 5 && $praHasRequest && $a->edit_request_note)
                                 <p class="text-xs text-amber-900/80">&ldquo;{{ $a->edit_request_note }}&rdquo;</p>
                             @endif
 
@@ -148,9 +149,20 @@
                             @if ($n === 4)
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div>
+                                        <label for="oath_at" class="{{ $lb }}">Date of oath taking <span class="text-rose-500">*</span></label>
+                                        <input id="oath_at" type="date" name="oath_at" max="{{ now()->toDateString() }}"
+                                               value="{{ $old(4, 'oath_at', $a->oath_at?->format('Y-m-d')) }}" class="{{ $in }}">
+                                        @error('oath_at') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                                    </div>
+                                </div>
+                            @endif
+
+                            @if ($n === 5)
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
                                         <label for="documents_received_at" class="{{ $lb }}">Date and time received</label>
                                         <input id="documents_received_at" type="datetime-local" name="documents_received_at"
-                                               value="{{ $old(4, 'documents_received_at', $a->documents_received_at?->format('Y-m-d\TH:i')) }}" class="{{ $in }}">
+                                               value="{{ $old(5, 'documents_received_at', $a->documents_received_at?->format('Y-m-d\TH:i')) }}" class="{{ $in }}">
                                         <p class="text-[10px] text-dark/45 mt-1">Set by the agent: when the approved documents were received.</p>
                                         @if ($a->documents_received_at)
                                             <p class="text-[10px] font-semibold text-emerald-700 mt-1">Received {{ $a->documents_received_at->format('M d, Y g:i A') }}.</p>
@@ -165,19 +177,19 @@
                                         <div>
                                             <label for="srrv_card_number" class="{{ $lb }}">SRRV number <span class="text-rose-500">*</span></label>
                                             <input id="srrv_card_number" type="text" name="srrv_card_number" maxlength="100" placeholder="e.g. M-0071234"
-                                                   value="{{ $old(4, 'srrv_card_number', $a->srrv_card_number) }}" class="{{ $in }}">
+                                                   value="{{ $old(5, 'srrv_card_number', $a->srrv_card_number) }}" class="{{ $in }}">
                                             @error('srrv_card_number') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                                         </div>
                                         <div>
                                             <label for="srrv_issued_on" class="{{ $lb }}">SRRV issued on</label>
                                             <input id="srrv_issued_on" type="date" name="srrv_issued_on"
-                                                   value="{{ $old(4, 'srrv_issued_on', $a->srrv_issued_on?->format('Y-m-d')) }}" class="{{ $in }}">
+                                                   value="{{ $old(5, 'srrv_issued_on', $a->srrv_issued_on?->format('Y-m-d')) }}" class="{{ $in }}">
                                             @error('srrv_issued_on') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                                         </div>
                                         <div>
                                             <label for="pra_id_valid_until" class="{{ $lb }}">PRA ID card valid until</label>
                                             <input id="pra_id_valid_until" type="date" name="pra_id_valid_until"
-                                                   value="{{ $old(4, 'pra_id_valid_until', $a->pra_id_valid_until?->format('Y-m-d')) }}" class="{{ $in }}">
+                                                   value="{{ $old(5, 'pra_id_valid_until', $a->pra_id_valid_until?->format('Y-m-d')) }}" class="{{ $in }}">
                                             <p class="text-[10px] text-dark/45 mt-1">Shown on Expiring Documents, with a reminder a month before.</p>
                                             @error('pra_id_valid_until') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                                         </div>
@@ -195,7 +207,7 @@
                                     </select>
                                     <p x-show="decision === 'withdrawn'" x-cloak class="mt-1.5 text-[11px] font-semibold text-rose-700">Saving marks the file Withdrawn by Client and closes it.</p>
                                     <p x-show="decision === 'declined'" x-cloak class="mt-1.5 text-[11px] font-semibold text-rose-700">Saving marks the file Declined by PRA and closes it.</p>
-                                    <p x-show="decision === 'approved'" x-cloak class="mt-1.5 text-[11px] font-semibold text-emerald-700">Continue to receive the approved documents.</p>
+                                    <p x-show="decision === 'approved'" x-cloak class="mt-1.5 text-[11px] font-semibold text-emerald-700">Continue to the retiree's oath taking.</p>
                                 </div>
                             @endif
                         </div>
@@ -312,14 +324,14 @@
                                 @else
                                     <button type="submit" name="then" value="save" class="{{ $secondary }}">Save</button>
                                     <button type="submit" name="then" value="continue" class="{{ $primary }}">
-                                        {{ $continueLabels[$n] }} <i data-lucide="{{ $n === 5 ? 'package-check' : 'arrow-right' }}" class="w-4 h-4"></i>
+                                        {{ $continueLabels[$n] }} <i data-lucide="{{ $n === 6 ? 'package-check' : 'arrow-right' }}" class="w-4 h-4"></i>
                                     </button>
                                 @endif
                             </div>
                         @endunless
                     </div>
                 </form>
-                @if ($n === 5)
+                @if ($n === 6)
                     @php
                         $received = $a->documents_received_at?->format('F j, Y \a\t g:i A');
                         $turnoverBody = "Mabuhay {$a->retiree_name}!\n\nYour SRRV documents ({$a->reference}) are now ready for collection".($received ? " since {$received}" : '').".\n\n📍 New Office Address\nUnit 1, Astrofield Building\nMitchell Avenue, Balibago, Angeles City\nNearest landmark: Dennis Locksmith or NBH Hardware at the back of Red Street\n\nPlease bring a valid ID when you claim. Thank you for choosing AMEGA Travel and Tours!\n\nBest Regards,\n".(auth()->user()->name ?? 'AMEGA Travel and Tours');
@@ -330,7 +342,7 @@
                             'toName' => $a->retiree_name,
                             'email' => $a->retiree_email,
                             'canEmail' => \App\Services\ClientNotifier::canReceive($a->retiree_email),
-                            'meta' => $a->reference.' · Step 5 - Client Turnover of Documents',
+                            'meta' => $a->reference.' · Step 6 - Client Turnover of Documents',
                             'template' => [
                                 'label' => 'the turnover (documents ready for collection)',
                                 'body' => $turnoverBody,

@@ -358,7 +358,7 @@ class SrrvServiceRequest extends Model
 
     /**
      * The fees of a request with these details: termination and re-stamping from the PRA's rates (US dollars to
-     * the PRA, pesos to the BI); a conversion's are typed in, as the PRA charges none of its own but the visitorial
+     * the PRA, pesos to the BI) with AMEGA's service fee added to the pesos; a conversion's are typed in, as the PRA charges none of its own but the visitorial
      * fee (old SRRV schemes): that fee in US dollars, AMEGA's service fee and any other costs in pesos.
      *
      * @return array{usd: float, php: float}|null
@@ -368,7 +368,7 @@ class SrrvServiceRequest extends Model
         // Termination and re-stamping: the PRA's rates per member, unless the desk typed the amounts the PRA actually billed.
         $typed = fn (array $rate) => [
             'usd' => is_numeric($details['pra_fee_usd'] ?? null) ? (float) $details['pra_fee_usd'] : $rate['usd'],
-            'php' => is_numeric($details['bi_fee_php'] ?? null) ? (float) $details['bi_fee_php'] : $rate['php'],
+            'php' => (is_numeric($details['bi_fee_php'] ?? null) ? (float) $details['bi_fee_php'] : $rate['php']) + (float) ($details['service_fee_php'] ?? 0),
         ];
 
         return match ($type) {
@@ -415,7 +415,7 @@ class SrrvServiceRequest extends Model
         return round(max(0, (float) $this->fee_usd - (float) $this->paid_usd), 2);
     }
 
-    /** What is still owed in pesos (the BI fee, or a conversion's AMEGA fee and other costs). */
+    /** What is still owed in pesos (the BI fee and AMEGA's, or a conversion's AMEGA fee and other costs). */
     public function phpBalance(): float
     {
         return round(max(0, (float) $this->fee_php - (float) $this->paid_php), 2);
@@ -430,7 +430,31 @@ class SrrvServiceRequest extends Model
     /** What the peso fee is, as the cashier and the statement name it. */
     public function phpLabel(): string
     {
-        return $this->type === 'conversion' ? 'AMEGA service fee and other costs' : 'Bureau of Immigration fee';
+        return match (true) {
+            $this->type === 'conversion' => 'AMEGA service fee and other costs',
+            $this->serviceFee() > 0 => 'Bureau of Immigration fee and AMEGA service fee',
+            default => 'Bureau of Immigration fee',
+        };
+    }
+
+    /** AMEGA's own fee, in pesos: part of fee_php. */
+    public function serviceFee(): float
+    {
+        return (float) $this->detail('service_fee_php', 0);
+    }
+
+    /** The Bureau of Immigration's part of a termination's or re-stamping's pesos, the only part the PRA's forms show. */
+    public function biFee(): float
+    {
+        return round(max(0, (float) $this->fee_php - $this->serviceFee()), 2);
+    }
+
+    /** "BI fee ₱1,000.00 + AMEGA service fee ₱5,000.00" when a termination's or re-stamping's pesos hold both, or null. */
+    public function phpBreakdown(): ?string
+    {
+        return $this->type !== 'conversion' && $this->serviceFee() > 0
+            ? 'BI fee ₱'.number_format($this->biFee(), 2).' + AMEGA service fee ₱'.number_format($this->serviceFee(), 2)
+            : null;
     }
 
     /** Approved, with fees still to collect: the cashier's list. */

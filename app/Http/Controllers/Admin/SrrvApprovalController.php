@@ -74,6 +74,11 @@ class SrrvApprovalController extends Controller
             return back()->with('error', $refusal);
         }
 
+        // A new application under the PRA's age, or without its visa deposit, is returned to the agent instead.
+        if ($file instanceof SrrvApplication && $file->status === 'agreement' && ($problem = $file->eligibilityProblem())) {
+            return back()->with('error', "{$file->reference} cannot be approved yet; return it to the agent. {$problem}");
+        }
+
         $file->forceFill([
             'approval_status' => SrrvApplication::APPROVAL_APPROVED,
             'reviewed_by' => $request->user()->id,
@@ -255,7 +260,7 @@ class SrrvApprovalController extends Controller
             'client' => $file->retiree_name,
             'detail' => $file->srrv_card_number,
             'summary' => $isRequest
-                ? collect([ucfirst((string) $file->visa_class), (float) $file->fee_usd > 0 ? 'fees US$ '.number_format((float) $file->fee_usd, 2).' + ₱'.number_format((float) $file->fee_php, 2) : null])->filter()->implode(' · ')
+                ? collect([ucfirst((string) $file->visa_class), (float) $file->fee_usd > 0 ? 'fees US$ '.number_format((float) $file->fee_usd, 2).' + ₱'.number_format((float) $file->fee_php, 2) : null, $file->phpBreakdown()])->filter()->implode(' · ')
                 : collect([ucfirst((string) $file->visa_class), (float) $fee > 0 ? ($kind === 'renewal'
                         ? 'PRA fee USD '.number_format((float) $file->fee_amount, 2).' (paid USD '.number_format((float) $file->fee_paid, 2).') · service fee '.$file->service_currency.' '.number_format($file->serviceDue(), 2).' (paid '.$file->service_currency.' '.number_format((float) $file->amount_paid, 2).')'
                         : 'fee '.$money($fee).' · paid '.$money($file->amount_paid).' · balance '.$money($file->outstandingBalance())) : null,

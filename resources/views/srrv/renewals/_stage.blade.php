@@ -67,13 +67,13 @@
                 The new ID is ready at the PRA office{{ $renewal->card_expiry_date ? ', valid until '.$renewal->card_expiry_date->format('M d, Y') : '' }}.
                 Notify the retiree below, then release the card in person.
             </p>
-            {{-- The new card's expiry, as printed on it: set here, at this step (it starts two years from arrival). --}}
+            {{-- The new card's expiry, as printed on it: set here, at this step (it starts at the years paid, from arrival). --}}
             <form method="POST" action="{{ route('srrv.renewals.card-expiry', $renewal) }}" class="mt-4 flex flex-wrap items-end gap-3">
                 @csrf
                 <div>
                     <label for="card_expiry_date" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">New ID expiry</label>
                     <input id="card_expiry_date" type="date" name="card_expiry_date" required
-                           value="{{ old('card_expiry_date', $renewal->card_expiry_date?->toDateString() ?? now()->addYears(2)->toDateString()) }}"
+                           value="{{ old('card_expiry_date', $renewal->card_expiry_date?->toDateString() ?? $renewal->defaultCardExpiry()) }}"
                            class="px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs focus:outline-none focus:ring-2 focus:ring-primary">
                 </div>
                 <button type="submit" class="{{ $button }}">Save expiry</button>

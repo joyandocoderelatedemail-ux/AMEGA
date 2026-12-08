@@ -19,8 +19,8 @@ use Illuminate\Http\UploadedFile;
 /**
  * PRA Submission: the steps after the wizard, opened from its last step. 1 the application submitted to the PRA
  * (reference, proof), 2 the visa deposit and payment proofs, 3 the PRA's evaluation (processing, then approved,
- * withdrawn or declined: the last two close the file), 4 the approved documents received, 5 their turnover to the
- * client, which releases the file. Every step keeps its remarks and documents.
+ * withdrawn or declined: the last two close the file), 4 the retiree's oath taking, 5 the approved documents received,
+ * 6 their turnover to the client, which releases the file. Every step keeps its remarks and documents.
  */
 class SrrvPraController extends Controller
 {
@@ -81,7 +81,9 @@ class SrrvPraController extends Controller
             'remarks' => ['nullable', 'string', 'max:2000'],
             'pra_reference' => ['nullable', 'string', 'max:255'],
             'documents_received_at' => ['nullable', 'date'],
-            // Step 4: what the PRA issued with the approved documents.
+            // Step 4: the retiree appears in person for the oath.
+            'oath_at' => ['nullable', 'date', 'before_or_equal:today'],
+            // Step 5: what the PRA issued with the approved documents.
             'srrv_card_number' => ['nullable', 'string', 'max:100'],
             'srrv_issued_on' => ['nullable', 'date', 'before_or_equal:today'],
             'pra_id_valid_until' => ['nullable', 'date'],
@@ -91,7 +93,7 @@ class SrrvPraController extends Controller
             'document_type' => ['nullable', 'required_with:file', 'string', 'max:100'],
             'file' => [$request->input('then') === 'document' ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
         ], ['step.max' => 'Finish the earlier PRA Submission steps first.', 'document_type.required_with' => 'Say what the document is.',
-            'file.required' => 'Choose the file, then press File Document.']);
+            'file.required' => 'Choose the file, then press File Document.', 'oath_at.before_or_equal' => 'Record the oath once it has been taken: the date cannot be in the future.']);
 
         $step = (int) $validated['step'];
         $continue = ($validated['then'] ?? 'save') === 'continue';
@@ -113,10 +115,15 @@ class SrrvPraController extends Controller
             }
         }
 
-        if ($step === 4 && array_key_exists('documents_received_at', $validated)) {
+        if ($step === SrrvApplication::PRA_OATH_STEP && array_key_exists('oath_at', $validated)) {
+            // Once past the step, a blank date does not take the recorded oath away.
+            $updates['oath_at'] = filled($validated['oath_at']) ? $validated['oath_at'] : ($reached > SrrvApplication::PRA_OATH_STEP ? $application->oath_at : null);
+        }
+
+        if ($step === SrrvApplication::PRA_RECEIVE_STEP && array_key_exists('documents_received_at', $validated)) {
             $updates['documents_received_at'] = filled($validated['documents_received_at']) ? $validated['documents_received_at'] : null;
         }
-        if ($step === 4) {
+        if ($step === SrrvApplication::PRA_RECEIVE_STEP) {
             foreach (['srrv_card_number', 'srrv_issued_on', 'pra_id_valid_until'] as $field) {
                 if (array_key_exists($field, $validated)) {
                     $updates[$field] = filled($validated[$field]) ? trim((string) $validated[$field]) : null;
@@ -133,12 +140,13 @@ class SrrvPraController extends Controller
         // What moving on needs, step by step. The SRRV number goes on the file before the turnover, so the
         // client's later renewals start from it.
         $numbered = filled($updates['srrv_card_number'] ?? $application->srrv_card_number);
-        $needNumber = 'Enter the SRRV number the PRA issued (Step 4, Document Receive) before the turnover.';
+        $needNumber = 'Enter the SRRV number the PRA issued (Step 5, Document Receive) before the turnover.';
         $refusal = ! $continue ? null : match ($step) {
             1 => $request->boolean('submitted') || $application->lodged_at ? null : 'Tick that the application and its documents were submitted to the PRA first.',
             3 => $flow['decision'] === 'processing' ? 'The PRA is still processing it: choose Approved, Withdrawn or Declined once it decides.' : null,
-            4 => $numbered ? null : $needNumber,
-            5 => match (true) {
+            SrrvApplication::PRA_OATH_STEP => filled($updates['oath_at'] ?? null) ? null : 'Record the date the retiree took the oath at the PRA first.',
+            SrrvApplication::PRA_RECEIVE_STEP => $numbered ? null : $needNumber,
+            SrrvApplication::PRA_TURNOVER_STEP => match (true) {
                 ! $application->isFullyPaid() => 'The file must be fully paid before the turnover. Balance: '.$application->currency.' '.number_format($application->outstandingBalance(), 2).'.',
                 ! $numbered => $needNumber,
                 default => null,
@@ -152,7 +160,7 @@ class SrrvPraController extends Controller
             // Withdrawn or declined: recorded as the file's closing status, and the file is closed and locked (finished, as released).
             $updates = array_merge($updates, ['status' => 'released', 'workflow_status' => $closing, 'workflow_status_at' => now(), 'released_on' => now()->toDateString()]);
         } elseif ($continue && $refusal === null) {
-            if ($step === 5) {
+            if ($step === SrrvApplication::PRA_TURNOVER_STEP) {
                 $updates = array_merge($updates, ['status' => 'released', 'released_at' => now(), 'released_on' => now()->toDateString()]);
             } else {
                 $next = $step + 1;
@@ -161,7 +169,7 @@ class SrrvPraController extends Controller
         }
 
         $application->update($updates + ['pra_flow' => $flow]);
-        if ($step === 4) {
+        if ($step === SrrvApplication::PRA_RECEIVE_STEP) {
             $this->rememberCard($application);
         }
         if ($request->file('file')) {
@@ -169,7 +177,7 @@ class SrrvPraController extends Controller
         }
 
         ActivityLogger::log('SRRV', 'PRA_STEP', "Saved PRA Submission step {$step} (".SrrvApplication::PRA_STEPS[$step].") on {$application->reference}"
-            .($closing ? ': '.SrrvApplication::PRA_DECISIONS[$flow['decision']].', file closed' : '').($step === 5 && $application->status === 'released' ? ': turned over, file released' : ''));
+            .($closing ? ': '.SrrvApplication::PRA_DECISIONS[$flow['decision']].', file closed' : '').($step === SrrvApplication::PRA_TURNOVER_STEP && $application->status === 'released' ? ': turned over, file released' : ''));
 
         if ($application->status === 'released') {
             $this->tellClient($application, $application->progress_label);

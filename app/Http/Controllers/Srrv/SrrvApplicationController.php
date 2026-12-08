@@ -93,9 +93,7 @@ class SrrvApplicationController extends Controller
             'classic' => SrrvApplication::where('visa_class', 'classic')->count(),
             'courtesy' => SrrvApplication::where('visa_class', 'courtesy')->count(),
             'open' => SrrvApplication::whereNotIn('status', ['released', 'cancelled'])->count(),
-            'awaitingOath' => SrrvApplication::whereNull('oath_at')
-                ->whereNotNull('payment_in_full_at')
-                ->count(),
+            'awaitingOath' => SrrvApplication::awaitingOath()->count(),
         ];
 
         return view('srrv.applications.index', compact('applications', 'stats'));
@@ -176,14 +174,25 @@ class SrrvApplicationController extends Controller
 
         if ($request->input('then') === 'send') {
             if ($refusal = $this->sendRefusal($application)) {
-                // Unsigned, back to the Service Agreement step; otherwise to the step it is sent from.
-                $step = $application->agreement_signed_at === null ? SrrvForms::AGREEMENT_STEP : SrrvForms::APPROVAL_STEP;
+                // Unsigned, back to the Service Agreement step; not eligible, to the step that fixes it; otherwise to the step it is sent from.
+                $step = match (true) {
+                    $application->agreement_signed_at === null => SrrvForms::AGREEMENT_STEP,
+                    $refusal === $application->eligibilityProblem() => self::eligibilityStep($application),
+                    default => SrrvForms::APPROVAL_STEP,
+                };
 
                 return redirect()->route('srrv.applications.edit', [$application, 'step' => $step])->with('error', $refusal);
             }
 
             // Stay in the wizard: its Admin Checking & Cashier step shows the file waiting for the admin.
             return redirect()->route('srrv.applications.edit', [$application, 'step' => SrrvForms::APPROVAL_STEP])->with('success', $this->send($request, $application));
+        }
+
+        // Not eligible, so not sent: the save is kept, and the wizard opens where it is fixed.
+        $unsent = $application->status === 'agreement' && ($application->isReturned() || ($application->approval_status === null && $request->input('then') === 'print'));
+        if ($unsent && ($problem = $application->eligibilityProblem())) {
+            return redirect()->route('srrv.applications.edit', [$application, 'step' => self::eligibilityStep($application)])
+                ->with('error', "{$application->reference} is saved but not sent to the admin. {$problem}");
         }
 
         // Save & Print also marks a file that has not gone to the admin yet as pending, by sending it for approval.
@@ -287,7 +296,10 @@ class SrrvApplicationController extends Controller
         // back. A returned file goes back when saved; one waiting is sent again only for a correction, not for its progress
         // (signatures, documents, ticks, remarks) nor the empty upload boxes every save of the wizard carries.
         $approved = $application->approval_status === SrrvApplication::APPROVAL_APPROVED;
-        if (! $approved && ! ($application->isFeeFirst() && $application->approval_status === null)) {
+        // A returned file that is not eligible stays returned until that is fixed; Send to admin again sends it in afterSave.
+        $stays = $application->isReturned() && $application->status === 'agreement'
+            && ($request->input('then') === 'send' || $application->eligibilityProblem() !== null);
+        if (! $approved && ! $stays && ! ($application->isFeeFirst() && $application->approval_status === null)) {
             $corrected = collect($application->getChanges())->except(self::PROGRESS_FIELDS)->isNotEmpty();
             DeskApproval::saved($application, $request->user(), 'SRRV', (string) $application->retiree_name, 'admin.srrv-approvals.index', $corrected);
         }
@@ -410,6 +422,16 @@ class SrrvApplicationController extends Controller
         return back()->with('success', $this->send($request, $application));
     }
 
+    /** The wizard step that fixes what makes a file ineligible: the birth date (or the option), or the visa deposit. */
+    private static function eligibilityStep(SrrvApplication $application): int
+    {
+        return match (true) {
+            $application->categoryProblem() === null => SrrvForms::AGREEMENT_STEP,
+            $application->age() === null || $application->age() < SrrvApplication::MIN_AGE => 2,
+            default => 1,
+        };
+    }
+
     /** Why the file cannot go to the admin now, or null when it can. */
     private function sendRefusal(SrrvApplication $application): ?string
     {
@@ -419,7 +441,7 @@ class SrrvApplicationController extends Controller
             $application->agreement_signed_at === null => 'Record that the client signed the service agreement (Step 3) before sending the file to the admin.',
             $application->isAwaitingApproval() => 'This file was already sent and is waiting for the admin.',
             $application->approval_status === SrrvApplication::APPROVAL_APPROVED => 'The admin already approved this file.',
-            default => null,
+            default => $application->eligibilityProblem(),
         };
     }
 

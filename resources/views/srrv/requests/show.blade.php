@@ -151,7 +151,7 @@
                 @endif
             </div>
 
-            {{-- Fees: termination and re-stamping at the PRA's rates; a conversion's as typed in --}}
+            {{-- Fees: termination and re-stamping at the PRA's rates with AMEGA's service fee; a conversion's as typed in --}}
             @if ($file->hasFees())
                 @php $conversion = $file->type === 'conversion'; @endphp
                 <div class="{{ $card }} space-y-3 text-xs">
@@ -160,8 +160,9 @@
                         <div class="flex justify-between"><span class="text-dark/60">{{ $conversion ? 'Visitorial fee (PRA)' : 'PRA service fee' }}</span><span>US$ {{ number_format((float) $file->paid_usd, 2) }} / {{ number_format((float) $file->fee_usd, 2) }}</span></div>
                     @endif
                     @if (! $conversion || (float) $file->fee_php > 0)
-                        <div class="flex justify-between"><span class="text-dark/60">{{ $conversion ? 'AMEGA service fee and other costs' : 'Bureau of Immigration fee' }}</span><span>₱{{ number_format((float) $file->paid_php, 2) }} / {{ number_format((float) $file->fee_php, 2) }}</span></div>
+                        <div class="flex justify-between"><span class="text-dark/60">{{ $file->phpLabel() }}</span><span>₱{{ number_format((float) $file->paid_php, 2) }} / {{ number_format((float) $file->fee_php, 2) }}</span></div>
                     @endif
+                    @if ($file->phpBreakdown())<p class="text-[10px] text-dark/50">{{ $file->phpBreakdown() }}</p>@endif
                     @if ($conversion && $file->detail('other_fees_note'))<p class="text-[10px] text-dark/50">Other costs: {{ $file->detail('other_fees_note') }}</p>@endif
                     @if ($file->isFullyPaid())
                         <p class="text-emerald-700 font-bold">Fully paid.</p>

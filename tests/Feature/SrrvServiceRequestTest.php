@@ -292,3 +292,23 @@ test('the cashier, not the SRRV desk, takes the fees of a request once the admin
     expect((float) $file->fresh()->paid_usd)->toBe(40.0);
     $this->actingAs($cashier)->get(route('cashier.srrv.requests.soa', $file->id))->assertOk()->assertSee('OR-77')->assertSee('Bureau of Immigration fee');
 });
+
+test('a termination and a re-stamping take the AMEGA service fee with the BI fee, and the PRA forms show only the BI fee', function (string $type, array $details, float $bi) {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $cashier = User::factory()->create(['role' => 'cashier']);
+
+    $this->actingAs($admin)->get(route('srrv.requests.create', ['type' => $type]))->assertOk()->assertSee('AMEGA service fee (₱)')->assertSee('name="details[service_fee_php]"', false);
+    $this->post(route('srrv.requests.store'), ['type' => $type, 'retiree_name' => 'John Smith', 'visa_class' => 'classic', 'details' => $details + ['members' => 1, 'service_fee_php' => 5000]])->assertSessionHasNoErrors();
+    $file = SrrvServiceRequest::latest('id')->firstOrFail();
+
+    $split = 'BI fee ₱'.number_format($bi, 2).' + AMEGA service fee ₱5,000.00';
+    expect((float) $file->fee_php)->toBe($bi + 5000)->and($file->biFee())->toBe($bi)->and($file->phpBreakdown())->toBe($split);
+    $this->get(route('srrv.requests.show', $file))->assertOk()->assertSee($split);
+    $this->get(route('srrv.requests.print', $file))->assertOk()->assertSee(number_format($bi, 2))->assertDontSee(number_format($bi + 5000, 2));
+
+    $this->actingAs($cashier)->get(route('cashier.srrv.requests.show', $file->id))->assertOk()->assertSee($split)->assertSee('PHP '.number_format($bi + 5000, 2));
+    $this->get(route('cashier.srrv.requests.soa', $file->id))->assertOk()->assertSee($split);
+})->with([
+    'termination' => ['termination', ['reason' => 'voluntary'], 1000.0],
+    're-stamping' => ['restamping', ['old_passport' => 'lost', 'new_passport_number' => 'TK2222222'], 1010.0],
+]);

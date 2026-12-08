@@ -39,13 +39,43 @@ test('a Classic renewal charges US$100 a year for each dependent beyond two', fu
     'four, for two years' => [4, 2, 1120.0],
 ]);
 
-test('a Courtesy renewal is not charged for dependents', function () {
+test('a Courtesy renewal charges the same annual fee as a new application: by who it is for, and the dependents beyond two', function (string $type, int $dependents, int $years, float $fee) {
     $officer = User::factory()->create(['role' => 'srrv']);
 
-    $this->actingAs($officer)->post(route('srrv.renewals.store'), renewalPayload(['visa_class' => 'courtesy', 'dependents' => 5]))
+    $this->actingAs($officer)->post(route('srrv.renewals.store'), renewalPayload(['visa_class' => 'courtesy', 'courtesy_type' => $type, 'dependents' => $dependents, 'years_paid' => $years]))
         ->assertSessionHasNoErrors();
 
-    expect((float) SrrvRenewal::latest('id')->firstOrFail()->fee_amount)->toBe(SrrvRenewal::CLASS_FEES['courtesy']);
+    $renewal = SrrvRenewal::latest('id')->firstOrFail();
+    expect((float) $renewal->fee_amount)->toBe($fee)->and($renewal->courtesy_type)->toBe($type);
+    $this->get(route('srrv.renewals.show', $renewal))->assertOk()->assertSee('USD '.number_format($fee / $years, 2).' a year');
+})->with([
+    'foreign national' => ['foreign_national', 0, 1, 100.0],
+    'foreign national, two years' => ['foreign_national', 2, 2, 200.0],
+    'former Filipino' => ['former_filipino', 0, 1, 50.0],
+    'former Filipino, two dependents extra' => ['former_filipino', 4, 1, 70.0],
+]);
+
+test('a Courtesy renewal must say who it is for; one already paid at the old rate keeps its fee', function () {
+    $officer = User::factory()->create(['role' => 'srrv']);
+    $courtesy = renewalPayload(['visa_class' => 'courtesy']);
+
+    $this->actingAs($officer)->post(route('srrv.renewals.store'), $courtesy)->assertSessionHasErrors('courtesy_type');
+    $this->get(route('srrv.renewals.create', ['visa_class' => 'courtesy']))->assertOk()->assertSee('Former Filipino (USD 50 a year)');
+
+    $this->post(route('srrv.renewals.store'), $courtesy + ['courtesy_type' => 'foreign_national'])->assertSessionHasNoErrors();
+    $renewal = SrrvRenewal::latest('id')->firstOrFail();
+
+    // Saved before the fee followed who it is for, and paid: an edit leaves its US$10.
+    $renewal->forceFill(['courtesy_type' => null, 'fee_amount' => 10, 'fee_paid' => 10])->save();
+    $this->get(route('srrv.renewals.edit', $renewal))->assertOk()->assertDontSee('name="courtesy_type"', false);
+    $this->put(route('srrv.renewals.update', $renewal), $courtesy)->assertSessionHasNoErrors();
+    expect((float) $renewal->fresh()->fee_amount)->toBe(10.0);
+
+    // Not paid yet: it has to say, and takes the new fee.
+    $renewal->forceFill(['fee_paid' => 0])->save();
+    $this->put(route('srrv.renewals.update', $renewal), $courtesy)->assertSessionHasErrors('courtesy_type');
+    $this->put(route('srrv.renewals.update', $renewal), $courtesy + ['courtesy_type' => 'former_filipino'])->assertSessionHasNoErrors();
+    expect((float) $renewal->fresh()->fee_amount)->toBe(50.0);
 });
 
 test('the renewal keeps the retiree details the application form asks for, and shows the fee with its dependents', function () {
@@ -365,3 +395,14 @@ test('the client profile lists the client\'s SRRV, Local Tours and Cruise files 
         ->assertSee('Other Services (1)')->assertSee('Classic ID Renewal')->assertSee($renewal->reference)
         ->assertSee(route('srrv.renewals.show', $renewal), false);
 });
+
+test('a new ID runs out after the years paid, whichever way the renewal is moved on', function (int $years, string $route) {
+    $officer = User::factory()->create(['role' => 'srrv']);
+    $this->actingAs($officer)->post(route('srrv.renewals.store'), renewalPayload(['years_paid' => $years]))->assertSessionHasNoErrors();
+    $renewal = SrrvRenewal::latest('id')->firstOrFail();
+    $renewal->forceFill(['status' => 'payment_confirmed', 'approval_status' => 'approved', 'fee_paid' => $renewal->fee_amount])->save();
+
+    $this->post(route($route, $renewal), ['status' => 'new_id_ready'])->assertSessionHas('success');
+
+    expect($renewal->fresh()->card_expiry_date->toDateString())->toBe(now()->addYears($years)->toDateString());
+})->with([1, 2])->with(['srrv.renewals.advance', 'srrv.renewals.status']);

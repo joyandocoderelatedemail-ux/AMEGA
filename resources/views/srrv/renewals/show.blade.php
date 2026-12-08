@@ -280,9 +280,9 @@
             <h2 class="font-heading text-sm font-extrabold text-dark mb-4">Fee</h2>
             <ul class="space-y-2.5">
                 <li class="flex items-center justify-between text-xs">
-                    <span class="text-dark/55">Rate ({{ $renewal->visa_class }})</span>
+                    <span class="text-dark/55">Rate ({{ $renewal->optionLabel() }})</span>
                     <span class="font-semibold text-dark">
-                        USD {{ number_format(\App\Models\SrrvRenewal::annualFee($renewal->visa_class, $renewal->dependents), 2) }} a year
+                        USD {{ number_format((float) $renewal->fee_amount / max(1, (int) $renewal->years_paid), 2) }} a year
                     </span>
                 </li>
                 @if ($renewal->dependents)

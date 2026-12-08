@@ -602,6 +602,13 @@
         </div>
 
         <p class="text-xs text-dark/70">Send the file to the admin. Once they approve it, the cashier records the payment (a down payment or the full amount), then the file moves on.</p>
+        {{-- A warning only: the PRA documents not filed yet do not hold the file. --}}
+        @if ($app && $app->isFeeFirst() && ! in_array($app->status, ['pra', 'released', 'cancelled'], true) && ($missingDocuments = $app->missingRequirements()))
+            <div class="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-[11px] text-amber-900">
+                <p><b>PRA documents.</b> {{ $missingDocuments }}</p>
+                <p class="mt-1">A reminder only: the file can still move on. File them on Step 5.</p>
+            </div>
+        @endif
         <div class="mt-4 pt-4 border-t border-gray-100">
             @if ($approved)
                 <p class="text-xs font-semibold text-emerald-700">
@@ -693,6 +700,13 @@
     @endif
 
     @unless ($showAll)
+        {{-- A warning only: the PRA documents not filed yet do not hold the file. --}}
+        @if ($app && $app->isFeeFirst() && ! in_array($app->status, ['pra', 'released', 'cancelled'], true) && ($missingDocuments = $app->missingRequirements()))
+            <div class=" rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-[11px] text-amber-900">
+                <p><b>PRA documents.</b> {{ $missingDocuments }}</p>
+                <p class="mt-1">A reminder only: the file can still move on. Check them before PRA Submission.</p>
+            </div>
+        @endif
     <div class="flex items-center justify-end gap-3">
         <a href="{{ $app ? route('srrv.applications.edit', [$app, 'preview' => 1]) : route('srrv.applications.index') }}"
            class="px-5 py-2.5 bg-gray-100 text-dark/70 font-bold text-xs rounded-xl hover:bg-gray-200 transition-all">Cancel</a>

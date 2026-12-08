@@ -89,6 +89,9 @@
                 </dl>
             @endif
 
+            @if ($isRequest && $file->phpBreakdown())
+                <p class="text-sm text-slate-600">{{ $file->phpBreakdown() }}</p>
+            @endif
             @if ($isRequest && $file->detail('other_fees_note'))
                 <p class="text-sm text-slate-600">Other costs: {{ $file->detail('other_fees_note') }}</p>
             @endif

@@ -15,8 +15,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * The annual SRRV renewal. Due once a year for as long as the retiree stays.
- * The fee turns on the visa class and nothing else, and at most two years can
- * be paid ahead.
+ * The fee follows the SRRV option (Classic, or Courtesy for a foreign national or
+ * a former Filipino) and the dependents, and at most two years can be paid ahead.
  */
 #[ScopedBy([OwnFilesScope::class])]
 class SrrvRenewal extends Model
@@ -36,17 +36,11 @@ class SrrvRenewal extends Model
         return $this->totalDue();
     }
 
-    /** Renewal fee by visa class. */
-    public const CLASS_FEES = [
-        'classic' => 360.00,
-        'courtesy' => 10.00,
-    ];
-
     /**
-     * What each dependent beyond the two the annual fee covers adds a year: US$100 on a Classic SRRV
-     * (PRA ID Services, "Schedule of annual fees according to SRRV scheme").
+     * A Courtesy renewal saved before it said who it is for: US$10 a year, dependents free. Only one the cashier
+     * already took the PRA fee on keeps it (keepsOldCourtesyRate); the rest are charged SrrvApplication::ANNUAL_FEES.
      */
-    public const EXTRA_DEPENDENT_FEES = ['classic' => 100.00];
+    public const OLD_COURTESY_RATE = [10, 0];
 
     public const DEPENDENTS_COVERED = 2;
 
@@ -99,6 +93,7 @@ class SrrvRenewal extends Model
         'created_by',
         'status',
         'visa_class',
+        'courtesy_type',
         'retiree_name',
         'retiree_email',
         'retiree_phone',
@@ -288,6 +283,12 @@ class SrrvRenewal extends Model
         return ($this->fee_amount > 0 || $this->serviceDue() > 0) && $this->feeBalance() <= 0 && $this->serviceBalance() <= 0;
     }
 
+    /** When a new ID arriving today runs out, unless the card says otherwise: a year for each year paid. */
+    public function defaultCardExpiry(): string
+    {
+        return now()->addYears(max(1, (int) $this->years_paid))->toDateString();
+    }
+
     /** Approved (or saved before approvals existed, as isCleared reads it), with money still to collect: the cashier's list. */
     public function scopeAwaitingPayment(Builder $query): void
     {
@@ -330,20 +331,39 @@ class SrrvRenewal extends Model
     }
 
     /**
-     * The annual fee for a visa class. Falls back to the classic rate.
+     * The annual fee by option, the same as a new application's: option => [a year, each dependent beyond two].
+     * 'courtesy' is the old rate of a Courtesy renewal without a courtesy type.
+     *
+     * @return array<string, array{0: int, 1: int}>
      */
-    public static function feeForClass(string $visaClass): float
+    public static function rates(): array
     {
-        return self::CLASS_FEES[$visaClass] ?? self::CLASS_FEES['classic'];
+        return SrrvApplication::ANNUAL_FEES + ['courtesy' => self::OLD_COURTESY_RATE];
     }
 
     /**
-     * A year's fee: the class rate, plus each dependent beyond the two it covers (Classic).
+     * A year's fee: the option's rate, plus each dependent beyond the two it covers.
      */
-    public static function annualFee(string $visaClass, int $dependents = 0): float
+    public static function annualFee(string $visaClass, int $dependents = 0, ?string $courtesyType = null): float
     {
-        return self::feeForClass($visaClass)
-            + max(0, $dependents - self::DEPENDENTS_COVERED) * (self::EXTRA_DEPENDENT_FEES[$visaClass] ?? 0);
+        $rates = self::rates();
+        [$fee, $extra] = $rates[$visaClass === 'courtesy' ? ($courtesyType ?: 'courtesy') : 'classic'] ?? $rates['classic'];
+
+        return (float) $fee + max(0, $dependents - self::DEPENDENTS_COVERED) * $extra;
+    }
+
+    /** A Courtesy renewal from before the fee followed who it is for, with its PRA fee already (partly) paid: its fee stays as it was. */
+    public function keepsOldCourtesyRate(): bool
+    {
+        return $this->exists && $this->visa_class === 'courtesy' && $this->courtesy_type === null && (float) $this->fee_paid > 0;
+    }
+
+    /** "Courtesy · Former Filipino", "Classic": the option the fee follows. */
+    public function optionLabel(): string
+    {
+        $type = $this->visa_class === 'courtesy' ? (SrrvApplication::COURTESY_TYPES[$this->courtesy_type] ?? null) : null;
+
+        return ucfirst((string) $this->visa_class).($type ? ' · '.$type : '');
     }
 
     /**

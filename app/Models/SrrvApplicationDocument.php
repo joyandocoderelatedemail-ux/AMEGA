@@ -41,6 +41,7 @@ class SrrvApplicationDocument extends Model
         'pra_step_3',
         'pra_step_4',
         'pra_step_5',
+        'pra_step_6',
     ];
 
     /** What each document type is called at the desk. */
@@ -67,8 +68,9 @@ class SrrvApplicationDocument extends Model
         'pra_step_1' => 'PRA submission',
         'pra_step_2' => 'Visa deposit and payment proof',
         'pra_step_3' => 'PRA evaluation',
-        'pra_step_4' => 'Documents received',
-        'pra_step_5' => 'Client turnover',
+        'pra_step_4' => 'Oath taking',
+        'pra_step_5' => 'Documents received',
+        'pra_step_6' => 'Client turnover',
     ];
 
     public const STATUSES = ['uploaded', 'pending', 'missing'];

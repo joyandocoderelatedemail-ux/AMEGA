@@ -24,9 +24,7 @@ class SrrvDashboardController extends Controller
             'classic' => SrrvApplication::where('visa_class', 'classic')->count(),
             'courtesy' => SrrvApplication::where('visa_class', 'courtesy')->count(),
             'open' => SrrvApplication::whereNotIn('status', ['released', 'cancelled'])->count(),
-            'awaitingOath' => SrrvApplication::whereNull('oath_at')
-                ->whereNotNull('payment_in_full_at')
-                ->count(),
+            'awaitingOath' => SrrvApplication::awaitingOath()->count(),
             'renewalsDue' => SrrvRenewal::whereNotIn('status', ['released_to_client', 'closed', 'cancelled'])->count(),
         ];
 

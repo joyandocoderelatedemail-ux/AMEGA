@@ -96,7 +96,6 @@ class SrrvRenewalController extends Controller
 
         return view('srrv.renewals.create', [
             'application' => $applicationId ? SrrvApplication::find($applicationId) : null,
-            'classFees' => SrrvRenewal::CLASS_FEES,
             'maxYears' => SrrvRenewal::MAX_YEARS_PREPAID,
         ]);
     }
@@ -118,6 +117,7 @@ class SrrvRenewalController extends Controller
             'created_by' => Auth::id(),
             'status' => 'pending',
             'visa_class' => $validated['visa_class'],
+            'courtesy_type' => $validated['visa_class'] === 'courtesy' ? ($validated['courtesy_type'] ?? null) : null,
             'retiree_name' => $validated['retiree_name'],
             'retiree_email' => $validated['retiree_email'] ?? null,
             'retiree_phone' => $validated['retiree_phone'] ?? null,
@@ -192,7 +192,6 @@ class SrrvRenewalController extends Controller
         return view('srrv.renewals.edit', [
             'renewal' => $renewal,
             'preview' => $request->boolean('preview'),
-            'classFees' => SrrvRenewal::CLASS_FEES,
             'maxYears' => SrrvRenewal::MAX_YEARS_PREPAID,
         ]);
     }
@@ -202,7 +201,7 @@ class SrrvRenewalController extends Controller
      */
     public function update(Request $request, SrrvRenewal $renewal): RedirectResponse
     {
-        $validated = $request->validate($this->rules($request), $this->messages());
+        $validated = $request->validate($this->rules($request, $renewal), $this->messages());
         $this->requireSignedAgreement($request, $renewal);
 
         $years = (int) $validated['years_paid'];
@@ -211,6 +210,7 @@ class SrrvRenewalController extends Controller
         $renewal->update([
             'srrv_application_id' => $validated['srrv_application_id'] ?? $renewal->srrv_application_id,
             'visa_class' => $validated['visa_class'],
+            'courtesy_type' => $validated['visa_class'] === 'courtesy' ? ($validated['courtesy_type'] ?? null) : null,
             'retiree_name' => $validated['retiree_name'],
             'retiree_email' => $validated['retiree_email'] ?? null,
             'retiree_phone' => $validated['retiree_phone'] ?? null,
@@ -416,9 +416,9 @@ class SrrvRenewalController extends Controller
             $milestones[$column] = now();
         }
 
-        // A new ID arriving without an expiry set is good for two years from today.
+        // A new ID arriving without an expiry set is good for the years paid, from today.
         if ($next === 'new_id_ready' && $renewal->card_expiry_date === null) {
-            $milestones['card_expiry_date'] = now()->addYears(2)->toDateString();
+            $milestones['card_expiry_date'] = $renewal->defaultCardExpiry();
         }
 
         $renewal->update(['status' => $next] + $milestones);
@@ -491,9 +491,9 @@ class SrrvRenewalController extends Controller
             $updates['collected_by_name'] = trim((string) $validated['released_to_name']);
         }
 
-        // A new ID arriving without an expiry set is good for two years from today.
+        // A new ID arriving without an expiry set is good for the years paid, from today.
         if ($target === 'new_id_ready') {
-            $updates['card_expiry_date'] = $validated['card_expiry_date'] ?? $renewal->card_expiry_date?->toDateString() ?? now()->addYears(2)->toDateString();
+            $updates['card_expiry_date'] = $validated['card_expiry_date'] ?? $renewal->card_expiry_date?->toDateString() ?? $renewal->defaultCardExpiry();
         } elseif (filled($validated['card_expiry_date'] ?? null)) {
             $updates['card_expiry_date'] = $validated['card_expiry_date'];
         }
@@ -674,11 +674,14 @@ class SrrvRenewalController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function rules(Request $request): array
+    private function rules(Request $request, ?SrrvRenewal $renewal = null): array
     {
         return [
             'srrv_application_id' => ['nullable', 'integer', 'exists:srrv_applications,id'],
-            'visa_class' => ['required', 'in:'.implode(',', array_keys(SrrvRenewal::CLASS_FEES))],
+            'visa_class' => ['required', 'in:'.implode(',', SrrvApplication::VISA_CLASSES)],
+            // The Courtesy annual fee follows who it is for; one paid at the old rate keeps it.
+            'courtesy_type' => ['nullable', Rule::requiredIf($request->input('visa_class') === 'courtesy' && ! $renewal?->keepsOldCourtesyRate()),
+                'in:'.implode(',', array_keys(SrrvApplication::COURTESY_TYPES))],
             'retiree_name' => ['required', 'string', 'max:255'],
             'retiree_email' => ['nullable', 'email', 'max:255'],
             'retiree_phone' => ['nullable', 'string', 'max:50'],
@@ -716,7 +719,7 @@ class SrrvRenewalController extends Controller
     private function fees(array $validated, int $dependents, int $years): array
     {
         $prices = [
-            'fee_amount' => round(SrrvRenewal::annualFee($validated['visa_class'], $dependents) * $years, 2),
+            'fee_amount' => round(SrrvRenewal::annualFee($validated['visa_class'], $dependents, $validated['courtesy_type'] ?? null) * $years, 2),
             'currency' => SrrvRenewal::FEE_CURRENCY,
             'service_currency' => SrrvRenewal::SERVICE_CURRENCY,
             'exchange_rate' => null,
@@ -745,6 +748,7 @@ class SrrvRenewalController extends Controller
     {
         return [
             'srrv_card_number.required' => 'Enter the retiree\'s SRRV number: only an SRRV holder can renew the ID card.',
+            'courtesy_type.required' => 'Say whether this Courtesy renewal is for a foreign national or a former Filipino: the annual fee depends on it.',
             'documents.new.remarks.required' => 'Say what the other document is.',
             'documents.new.file.required' => 'Choose the file, then press File Document.',
         ];

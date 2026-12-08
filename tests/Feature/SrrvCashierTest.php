@@ -160,7 +160,7 @@ test('the wizard step 3 records the signature, saves the fee with the investment
     // Send to admin: saves the wizard again, then the file waits for the admin.
     $this->actingAs($officer)->put(route('srrv.applications.update', $file), [
         'service_type' => 'renewal_application', 'visa_class' => 'classic', 'retiree_name' => 'Ramon Dela Cruz',
-        'service_fee' => 1000, 'investment_amount' => 25000, 'currency' => 'USD', 'then' => 'send',
+        'date_of_birth' => now()->subYears(62)->format('Y-m-d'), 'service_fee' => 1000, 'investment_amount' => 25000, 'currency' => 'USD', 'then' => 'send',
     ])->assertRedirect(route('srrv.applications.edit', [$file, 'step' => 6]));
 
     expect($file->fresh()->isAwaitingApproval())->toBeTrue();
@@ -220,7 +220,8 @@ test('Save & Print on the last step marks the file pending for the admin', funct
     User::factory()->create(['role' => 'admin']);
     User::factory()->create(['role' => 'admin']);
     $officer = User::factory()->create(['role' => 'srrv']);
-    $payload = ['service_type' => 'renewal_application', 'visa_class' => 'classic', 'retiree_name' => 'Ramon Dela Cruz', 'service_fee' => 1500, 'currency' => 'USD', 'agreement_signed' => 1, 'then' => 'print'];
+    $payload = ['service_type' => 'renewal_application', 'visa_class' => 'classic', 'retiree_name' => 'Ramon Dela Cruz', 'date_of_birth' => now()->subYears(62)->format('Y-m-d'),
+        'investment_amount' => 15000, 'service_fee' => 1500, 'currency' => 'USD', 'agreement_signed' => 1, 'then' => 'print'];
 
     // No fee, nothing to send: refused, and no file is opened.
     $this->actingAs($officer)->post('/srrv/applications', array_merge($payload, ['service_fee' => 0]))->assertSessionHasErrors('service_fee');
@@ -354,9 +355,9 @@ test('the SRRV status follows the step the file is on and cannot be set by hand'
 
     // The work changes it: in the PRA Submission steps it reads as the step, and the client turnover releases it.
     $file->forceFill(['status' => 'pra', 'approval_status' => 'approved', 'amount_paid' => 900, 'workflow_status' => null, 'srrv_card_number' => 'M-0070001',
-        'pra_flow' => ['step' => 5, 'decision' => 'approved', 'remarks' => []]])->save();
-    expect($file->fresh()->progress_label)->toBe('Step 5 - Client Turnover of Documents');
-    $this->actingAs($officer)->post(route('srrv.applications.pra.save', $file), ['step' => 5, 'then' => 'continue'])->assertSessionHas('success');
+        'pra_flow' => ['step' => 6, 'decision' => 'approved', 'remarks' => []]])->save();
+    expect($file->fresh()->progress_label)->toBe('Step 6 - Client Turnover of Documents');
+    $this->actingAs($officer)->post(route('srrv.applications.pra.save', $file), ['step' => 6, 'then' => 'continue'])->assertSessionHas('success');
     expect($file->fresh()->progress_label)->toBe('Released')->and($file->fresh()->isReleasedLocked())->toBeTrue();
 });
 

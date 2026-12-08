@@ -11,7 +11,6 @@
         @include('srrv.renewals._form', [
             'renewal' => null,
             'application' => $application,
-            'classFees' => $classFees,
             'maxYears' => $maxYears,
         ])
     </form>

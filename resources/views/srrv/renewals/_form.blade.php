@@ -10,6 +10,9 @@
     $knownClass = $renewal?->visa_class ?? $application?->visa_class ?? $requestedClass;
     $classLocked = in_array($knownClass, \App\Models\SrrvApplication::VISA_CLASSES, true);
     $currentClass = $classLocked ? $knownClass : old('visa_class', 'classic');
+    // Who a Courtesy renewal is for, which sets its annual fee: from the saved renewal or the linked SRRV file, else asked on Step 2.
+    $currentCourtesyType = (string) old('courtesy_type', $renewal->courtesy_type ?? $application?->courtesy_type ?? '');
+    $oldCourtesyRate = (bool) $renewal?->keepsOldCourtesyRate();
     $currentYears = (int) old('years_paid', $renewal->years_paid ?? 1);
     // A new renewal linked to a retiree file starts from the dependents named on it.
     $currentDependents = (int) old('dependents', $renewal->dependents ?? $application?->dependentCount() ?? 0);
@@ -33,7 +36,7 @@
         $firstError === '' => $firstStep,
         in_array($firstError, ['visa_class', 'srrv_application_id'], true) => $firstStep,
         in_array($firstError, ['retiree_name', 'retiree_email', 'retiree_phone', 'nationality', 'date_of_birth', 'srrv_card_number'], true) => 1,
-        in_array($firstError, ['years_paid', 'dependents', 'service_fee', 'discount_type', 'discount_value', 'fee_amount', 'amount_paid'], true) => 2,
+        in_array($firstError, ['courtesy_type', 'years_paid', 'dependents', 'service_fee', 'discount_type', 'discount_value', 'fee_amount', 'amount_paid'], true) => 2,
         in_array($firstError, ['form_filled_online', 'id_and_photocopy_received'], true) || str_starts_with($firstError, 'documents.') => 3,
         str_starts_with($firstError, 'form_details') => 4,
         default => 5,
@@ -71,12 +74,15 @@
         years: {{ $currentYears }},
         deps: {{ $currentDependents }},
         dob: '{{ $currentDob }}',
-        fees: {{ \Illuminate\Support\Js::from($classFees) }},
-        extras: {{ \Illuminate\Support\Js::from(\App\Models\SrrvRenewal::EXTRA_DEPENDENT_FEES) }},
+        courtesyType: '{{ $oldCourtesyRate ? 'courtesy' : $currentCourtesyType }}',
+        rates: {{ \Illuminate\Support\Js::from(\App\Models\SrrvRenewal::rates()) }},
         covered: {{ $covered }},
-        {{-- Same sum as SrrvRenewal::annualFee: the class rate, plus each dependent beyond the two it covers. --}}
-        extraDeps() { return (this.extras[this.visaClass] || 0) > 0 ? Math.max(0, (parseInt(this.deps) || 0) - this.covered) : 0; },
-        annual() { return this.fees[this.visaClass] + this.extraDeps() * (this.extras[this.visaClass] || 0); },
+        {{-- Same sum as SrrvRenewal::annualFee: the option's rate, plus each dependent beyond the two it covers. No rate until a Courtesy renewal says who it is for. --}}
+        rate() { return this.rates[this.visaClass === 'courtesy' ? this.courtesyType : 'classic'] || null; },
+        base() { return this.rate() ? this.rate()[0] : 0; },
+        extra() { return this.rate() ? this.rate()[1] : 0; },
+        extraDeps() { return this.extra() > 0 ? Math.max(0, (parseInt(this.deps) || 0) - this.covered) : 0; },
+        annual() { return this.base() + this.extraDeps() * this.extra(); },
         service: {{ \Illuminate\Support\Js::from((float) old('service_fee', $renewal->service_fee ?? 0)) }},
         discType: {{ \Illuminate\Support\Js::from((string) old('discount_type', $renewal->discount_type ?? '')) }},
         discValue: {{ \Illuminate\Support\Js::from((float) old('discount_value', $renewal->discount_value ?? 0)) }},
@@ -127,21 +133,21 @@
             @else
                 <h2 class="font-heading text-sm font-extrabold text-dark mb-1">Which visa is it?</h2>
             @endif
-            <p class="text-[11px] text-dark/50">The renewal of the retiree's PRA ID card. The annual fee follows the visa and, on a Classic SRRV, the dependents.</p>
+            <p class="text-[11px] text-dark/50">The renewal of the retiree's PRA ID card. The annual fee follows the visa and the dependents.</p>
         </div>
 
         <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4 flex items-start gap-3">
             <i data-lucide="receipt" class="w-4 h-4 text-primary shrink-0 mt-0.5"></i>
-            <p class="text-[11px] text-dark/70 leading-relaxed" x-text="(extras[visaClass] || 0) > 0
-                ? money(fees[visaClass], 'USD') + ' a year for the retiree and up to ' + covered + ' dependents, plus ' + money(extras[visaClass], 'USD') + ' a year for each dependent beyond ' + covered + '.'
-                : money(fees[visaClass], 'USD') + ' a year.'"></p>
+            <p class="text-[11px] text-dark/70 leading-relaxed" x-text="rate()
+                ? money(base(), 'USD') + ' a year for the retiree and up to ' + covered + ' dependents, plus ' + money(extra(), 'USD') + ' a year for each dependent beyond ' + covered + '.'
+                : money(rates.foreign_national[0], 'USD') + ' a year for a foreign national, ' + money(rates.former_filipino[0], 'USD') + ' for a former Filipino, with up to ' + covered + ' dependents. Chosen on Step 2.'"></p>
         </div>
 
         @unless ($classLocked)
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             @foreach([
-                'classic' => ['SRRV Classic', 'USD '.number_format($classFees['classic'] ?? 0, 2).' a year'],
-                'courtesy' => ['SRRV Courtesy', 'USD '.number_format($classFees['courtesy'] ?? 0, 2).' a year'],
+                'classic' => ['SRRV Classic', 'USD '.number_format(\App\Models\SrrvRenewal::annualFee('classic'), 2).' a year'],
+                'courtesy' => ['SRRV Courtesy', 'USD '.number_format(\App\Models\SrrvRenewal::annualFee('courtesy', 0, 'foreign_national'), 2).' a year, or USD '.number_format(\App\Models\SrrvRenewal::annualFee('courtesy', 0, 'former_filipino'), 2).' for a former Filipino'],
             ] as $key => [$label, $desc])
                 <label class="flex items-start gap-3 p-3.5 rounded-xl bg-white border cursor-pointer transition-all"
                        :class="visaClass === '{{ $key }}' ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200 hover:border-gray-300'">
@@ -238,6 +244,21 @@
             </div>
         </div>
         <div class="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-5">
+            @unless ($oldCourtesyRate)
+            <div x-show="visaClass === 'courtesy'" @if ($currentClass !== 'courtesy') style="display: none" @endif>
+                <label for="courtesy_type" class="{{ $lb }}">Courtesy for <span class="text-rose-500">*</span></label>
+                <div class="relative">
+                    <i data-lucide="award" class="{{ $ic }}"></i>
+                    <select id="courtesy_type" name="courtesy_type" x-model="courtesyType" :disabled="visaClass !== 'courtesy'" class="{{ $in }} appearance-none font-bold">
+                        <option value="">Choose who it is for</option>
+                        @foreach (\App\Models\SrrvApplication::COURTESY_TYPES as $typeKey => $typeLabel)
+                            <option value="{{ $typeKey }}" @selected($currentCourtesyType === $typeKey)>{{ $typeLabel }} (USD {{ number_format(\App\Models\SrrvRenewal::annualFee('courtesy', 0, $typeKey), 0) }} a year)</option>
+                        @endforeach
+                    </select>
+                </div>
+                @error('courtesy_type') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+            </div>
+            @endunless
             <div>
                 <label for="years_paid" class="{{ $lb }}">Years paid <span class="text-rose-500">*</span></label>
                 <div class="relative">
@@ -249,14 +270,14 @@
                     </select>
                 </div>
             </div>
-            {{-- Only a Classic renewal charges for dependents; a Courtesy one keeps the number at nought. --}}
-            <div x-show="(extras[visaClass] || 0) > 0" @unless (isset(\App\Models\SrrvRenewal::EXTRA_DEPENDENT_FEES[$currentClass])) style="display: none" @endunless>
+            {{-- A Courtesy renewal paid at the old rate is not charged for dependents. --}}
+            <div @if ($oldCourtesyRate) style="display: none" @endif>
                 <label for="dependents" class="{{ $lb }}">Dependents on the SRRV</label>
                 <div class="relative">
                     <i data-lucide="users-round" class="{{ $ic }}"></i>
-                    <input id="dependents" type="number" name="dependents" min="0" max="20" x-model.number="deps" :disabled="(extras[visaClass] || 0) === 0" class="{{ $in }}">
+                    <input id="dependents" type="number" name="dependents" min="0" max="20" x-model.number="deps" class="{{ $in }}">
                 </div>
-                <p class="text-[10px] text-dark/45 mt-1.5">The fee covers up to {{ $covered }}; each one beyond adds <span x-text="money(extras[visaClass] || 0, 'USD')"></span> a year.</p>
+                <p class="text-[10px] text-dark/45 mt-1.5">The fee covers up to {{ $covered }}; each one beyond adds <span x-text="money(rate() ? extra() : rates.foreign_national[1], 'USD')"></span> a year.</p>
                 @error('dependents') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
             </div>
             <div>
@@ -265,7 +286,7 @@
                     <span class="font-heading text-sm font-extrabold text-dark" x-text="money(praFee(), 'USD')"></span>
                 </div>
                 <p class="text-[10px] text-dark/45 mt-1.5"
-                   x-text="money(fees[visaClass], 'USD') + (extraDeps() ? ' + ' + extraDeps() + ' × ' + money(extras[visaClass], 'USD') : '') + ' a year × ' + years + (years > 1 ? ' years' : ' year')
+                   x-text="! rate() ? 'Choose who the Courtesy renewal is for to see its fee.' : money(base(), 'USD') + (extraDeps() ? ' + ' + extraDeps() + ' × ' + money(extra(), 'USD') : '') + ' a year × ' + years + (years > 1 ? ' years' : ' year')
                        + '. Not editable here.'"></p>
             </div>
         </div>

@@ -275,9 +275,10 @@ test('srrv documents land on the private disk and never the public one', functio
 test('the renewal fee is derived from the visa class, not the form', function () {
     $officer = srrvOfficer();
 
-    foreach (['classic' => 360.0, 'courtesy' => 10.0] as $class => $expected) {
+    foreach (['classic' => 360.0, 'courtesy' => 100.0] as $class => $expected) {
         $this->actingAs($officer)->post('/srrv/renewals', [
             'visa_class' => $class,
+            'courtesy_type' => $class === 'courtesy' ? 'foreign_national' : null,
             'retiree_name' => 'Ramon Dela Cruz',
             'srrv_card_number' => 'M-0070001',
             'agreement_signed' => 1,
@@ -337,13 +338,14 @@ test('editing a renewal to a different class recomputes the fee', function () {
 
     $this->actingAs($officer)->put(route('srrv.renewals.update', $renewal), [
         'visa_class' => 'courtesy',
+        'courtesy_type' => 'foreign_national',
         'retiree_name' => 'Ramon Dela Cruz',
         'srrv_card_number' => 'M-0070001',
         'agreement_signed' => 1,
         'years_paid' => 2,
     ])->assertRedirect();
 
-    expect((float) $renewal->fresh()->fee_amount)->toBe(20.0);
+    expect((float) $renewal->fresh()->fee_amount)->toBe(200.0);
 });
 
 test('a renewal walks its pipeline: submission needs its date and remarks, payment its dues, release a name', function () {
@@ -394,7 +396,7 @@ test('a renewal walks its pipeline: submission needs its date and remarks, payme
     expect($renewal->fresh()->status)->toBe('new_id_ready');
 
     // New ID ready defaulted the 2-year card expiry; release needs a name.
-    expect($renewal->fresh()->card_expiry_date->toDateString())->toBe(now()->addYears(2)->toDateString());
+    expect($renewal->fresh()->card_expiry_date->toDateString())->toBe(now()->addYears(1)->toDateString());
 
     $this->actingAs($officer)->post(route('srrv.renewals.advance', $renewal))->assertSessionHas('error');
     $this->actingAs($officer)->post(route('srrv.renewals.status', $renewal), ['status' => 'released_to_client'])
@@ -447,7 +449,7 @@ test('the status dropdown moves the file with its details, notifies, logs notes 
     // New ID ready sets the 2-year card expiry; the retiree is notified from the file.
     $this->actingAs($officer)->post(route('srrv.renewals.status', $renewal), ['status' => 'new_id_ready'])
         ->assertSessionHasNoErrors();
-    expect($renewal->fresh()->card_expiry_date->toDateString())->toBe(now()->addYears(2)->toDateString());
+    expect($renewal->fresh()->card_expiry_date->toDateString())->toBe(now()->addYears(1)->toDateString());
 
     $this->actingAs($officer)->post(route('srrv.renewals.notify', $renewal), ['subject' => 'Ready', 'message' => 'Come and claim it'])
         ->assertSessionHasNoErrors();
@@ -463,7 +465,7 @@ test('the status dropdown moves the file with its details, notifies, logs notes 
 
     // The expiry feeds the client's record for the next renewal reminder.
     expect(User::where('role', 'client')->where('name', 'Ramon Dela Cruz')->first()?->pra_id_valid_until?->toDateString())
-        ->toBe(now()->addYears(2)->toDateString());
+        ->toBe(now()->addYears(1)->toDateString());
 
     // Released, then closed: closed locks the file.
     $this->actingAs($officer)->post(route('srrv.renewals.collect', $renewal), ['collected_by_name' => 'Ramon Dela Cruz'])
@@ -479,6 +481,7 @@ test('releasing a renewal records who took it', function () {
 
     $this->actingAs($officer)->post('/srrv/renewals', [
         'visa_class' => 'courtesy',
+        'courtesy_type' => 'foreign_national',
         'retiree_name' => 'Ramon Dela Cruz',
         'srrv_card_number' => 'M-0070001',
         'agreement_signed' => 1,
@@ -494,7 +497,7 @@ test('releasing a renewal records who took it', function () {
         ->assertSessionHas('error');
     expect($renewal->fresh()->status)->toBe('new_id_ready');
 
-    $this->actingAs(cashier())->post(route('cashier.srrv.renewals.store', $renewal->id), ['amount' => 10, 'apply_to' => 'fee', 'method' => 'cash', 'cashier_acknowledged' => 1])
+    $this->actingAs(cashier())->post(route('cashier.srrv.renewals.store', $renewal->id), ['amount' => 100, 'apply_to' => 'fee', 'method' => 'cash', 'cashier_acknowledged' => 1])
         ->assertSessionHasNoErrors();
 
     $this->actingAs($officer)

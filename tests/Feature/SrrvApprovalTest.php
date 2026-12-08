@@ -31,6 +31,7 @@ function savedRetireeFile(object $test, User $user, array $overrides = []): Srrv
         'retiree_email' => 'ramon@example.com',
         'date_of_birth' => now()->subYears(62)->format('Y-m-d'),
         'nationality' => 'Filipino',
+        'investment_amount' => 15000,
         'service_fee' => 1000,
         'agreement_signed' => 1,
     ], $overrides))->assertRedirect();
@@ -134,7 +135,7 @@ test('a returned file shows the reason, and the agent\'s corrected save sends it
 
     $this->actingAs($officer)->put(route('srrv.applications.update', $file), [
         'service_type' => 'renewal_application', 'visa_class' => 'classic', 'retiree_name' => 'Ramon Dela Cruz', 'retiree_email' => 'ramon@example.com',
-        'date_of_birth' => now()->subYears(61)->format('Y-m-d'), 'nationality' => 'Filipino', 'service_fee' => 1000,
+        'date_of_birth' => now()->subYears(61)->format('Y-m-d'), 'nationality' => 'Filipino', 'investment_amount' => 15000, 'service_fee' => 1000,
     ])->assertSessionHasNoErrors();
 
     expect($file->fresh()->approval_status)->toBe('pending')->and($file->fresh()->review_note)->toBeNull();
@@ -359,4 +360,58 @@ test('the preview cancels a file (anyone at the desk) or deletes it (admins only
 
     $this->actingAs($admin)->delete(route('srrv.applications.destroy', $released))->assertRedirect(route('srrv.services', 'classic'));
     expect(SrrvApplication::withoutGlobalScopes()->find($released->id))->toBeNull();
+});
+
+test('a new application under 40, without a birth date or without its visa deposit is saved but not sent to the admin', function (array $wrong, string $message, int $step) {
+    $officer = approvalOfficer();
+    approvalBoss();
+    $file = savedRetireeFile($this, $officer, $wrong);
+    expect($file->approval_status)->toBeNull()->and($file->stageBlocker())->toContain($message);
+
+    $this->actingAs($officer)->post(route('srrv.applications.send-to-admin', $file))->assertSessionHas('error', fn ($text) => str_contains($text, $message));
+
+    // The wizard's Send to admin and Save & Print keep what was typed, send nothing, and open the step that fixes it.
+    $payload = array_merge(['service_type' => 'renewal_application', 'visa_class' => 'classic', 'retiree_name' => 'Ramon Dela Cruz', 'date_of_birth' => now()->subYears(62)->format('Y-m-d'),
+        'investment_amount' => 15000, 'service_fee' => 1000], $wrong);
+    foreach (['send', 'print'] as $then) {
+        $this->put(route('srrv.applications.update', $file), ['remarks' => "Typed before {$then}", 'then' => $then] + $payload)
+            ->assertRedirect(route('srrv.applications.edit', [$file, 'step' => $step]))->assertSessionHas('error', fn ($text) => str_contains($text, $message));
+        expect($file->fresh()->approval_status)->toBeNull()->and($file->fresh()->remarks)->toBe("Typed before {$then}");
+    }
+})->with([
+    'aged 39' => [fn () => ['date_of_birth' => now()->subYears(39)->format('Y-m-d')], '40 or older', 2],
+    'no birth date' => [['date_of_birth' => null], 'birth date', 2],
+    'no visa deposit' => [['investment_amount' => 0], 'visa deposit', 3],
+]);
+
+test('a returned file that is not eligible stays returned, and the admin cannot approve one changed after it was sent', function () {
+    Notification::fake();
+    $officer = approvalOfficer();
+    $admin = approvalBoss();
+    $file = savedRetireeFile($this, $officer);
+    $payload = ['service_type' => 'renewal_application', 'visa_class' => 'classic', 'retiree_name' => 'Ramon Dela Cruz', 'date_of_birth' => now()->subYears(62)->format('Y-m-d'), 'service_fee' => 1000];
+
+    // The deposit taken off while it waits: no approval.
+    $this->actingAs($officer)->put(route('srrv.applications.update', $file), $payload + ['investment_amount' => 0]);
+    $this->actingAs($admin)->post(route('admin.srrv-approvals.approve', ['application', $file->id]), ['admin_acknowledged' => 1])
+        ->assertSessionHas('error', fn ($text) => str_contains($text, 'visa deposit'));
+    expect($file->fresh()->approval_status)->toBe('pending');
+
+    $this->post(route('admin.srrv-approvals.reject', ['application', $file->id]), ['review_note' => 'No deposit'])->assertSessionHas('success');
+    $this->actingAs($officer)->put(route('srrv.applications.update', $file), $payload + ['investment_amount' => 0])->assertSessionHas('error', fn ($text) => str_contains($text, 'not sent'));
+    expect($file->fresh()->approval_status)->toBe('returned');
+
+    $this->put(route('srrv.applications.update', $file), $payload + ['investment_amount' => 15000, 'then' => 'send'])->assertSessionHas('success');
+    expect($file->fresh()->approval_status)->toBe('pending');
+    $this->actingAs($admin)->post(route('admin.srrv-approvals.approve', ['application', $file->id]), ['admin_acknowledged' => 1])->assertSessionHas('success');
+});
+
+test('missing PRA documents are only a reminder', function () {
+    $officer = approvalOfficer();
+    approvalBoss();
+    $file = savedRetireeFile($this, $officer);
+
+    expect($file->approval_status)->toBe('pending');
+    $this->actingAs($officer)->get(route('srrv.applications.edit', [$file, 'step' => 6]))->assertOk()
+        ->assertSee('A reminder only: the file can still move on.')->assertSee('Still missing: Passport');
 });

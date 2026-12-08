@@ -284,10 +284,7 @@ class DepartmentReportService
                 )],
             ],
             'attention' => [
-                'count' => SrrvApplication::whereNull('oath_at')
-                    ->whereNotNull('payment_in_full_at')
-                    ->whereNot('status', 'cancelled')
-                    ->count(),
+                'count' => SrrvApplication::awaitingOath()->count(),
                 'label' => 'paid in full, awaiting oath',
                 'clear' => 'Nobody waiting on an oath',
             ],

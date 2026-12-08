@@ -255,6 +255,7 @@ class SrrvServiceRequestController extends Controller
                 // Blank: the PRA's rate. Typed: what the PRA actually billed.
                 'details.pra_fee_usd' => ['nullable', 'numeric', 'min:0', 'max:100000'],
                 'details.bi_fee_php' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
+                'details.service_fee_php' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
             ],
             'restamping' => [
                 'details.members' => ['required', 'integer', 'min:1', 'max:20'],
@@ -272,6 +273,7 @@ class SrrvServiceRequestController extends Controller
                 'details.via_representative' => ['nullable', 'boolean'],
                 'details.pra_fee_usd' => ['nullable', 'numeric', 'min:0', 'max:100000'],
                 'details.bi_fee_php' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
+                'details.service_fee_php' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
             ],
             default => [
                 // Sublease or long-term lease; a form without it (saved before the choice) is a sublease.

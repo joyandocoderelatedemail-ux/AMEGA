@@ -103,11 +103,21 @@ class SrrvApplication extends Model
         1 => 'PRA Application Submission',
         2 => 'Visa Deposit and Payment Verification',
         3 => 'PRA Evaluation and Processing',
-        4 => 'Document Receive',
-        5 => 'Client Turnover of Documents',
+        4 => 'Oath Taking',
+        5 => 'Document Receive',
+        6 => 'Client Turnover of Documents',
     ];
 
-    /** The PRA's decision on Step 3: withdrawn or declined closes the file, approved goes on to Step 4. */
+    /** The PRA Submission steps with work of their own. */
+    public const PRA_DECISION_STEP = 3;
+
+    public const PRA_OATH_STEP = 4;
+
+    public const PRA_RECEIVE_STEP = 5;
+
+    public const PRA_TURNOVER_STEP = 6;
+
+    /** The PRA's decision on Step 3: withdrawn or declined closes the file, approved goes on to the oath taking. */
     public const PRA_DECISIONS = [
         'processing' => 'Processing',
         'approved' => 'Approved',
@@ -338,6 +348,12 @@ class SrrvApplication extends Model
     public function canStartPra(): bool
     {
         return $this->isFeeFirst() && (in_array($this->status, ['requirements', 'pra'], true) || ($this->status === 'released' && $this->pra_flow !== null));
+    }
+
+    /** Paid in full and still open, with no oath recorded: the desk's and the report's Awaiting Oath. */
+    public function scopeAwaitingOath(Builder $query): void
+    {
+        $query->whereNull('oath_at')->whereNotNull('payment_in_full_at')->whereNotIn('status', self::FINISHED_STATUSES);
     }
 
     /** Approved, with money still to collect: the cashier's list. */
@@ -610,7 +626,7 @@ class SrrvApplication extends Model
             'agreement' => match (true) {
                 $this->agreement_signed_at === null => 'Record that the client signed the service agreement.',
                 (float) $this->service_fee <= 0 => 'Enter the service fee, then send the file to the admin.',
-                $this->approval_status === null => 'Send the file to the admin for approval.',
+                $this->approval_status === null => $this->eligibilityProblem() ?? 'Send the file to the admin for approval.',
                 (float) $this->amount_paid <= 0 || ! $this->payments()->exists() => 'Waiting for the cashier to record the payment (a down payment or the full amount). Nothing has been paid yet.',
                 default => null,
             },
@@ -656,6 +672,16 @@ class SrrvApplication extends Model
             $age < self::MIN_AGE => 'The PRA requires a principal retiree to be '.self::MIN_AGE." or older; this retiree is {$age}.",
             default => null,
         };
+    }
+
+    /**
+     * Why a new application cannot go to the admin (or be approved) yet, or null: the PRA's rules for the option and
+     * the age, and the visa deposit recorded. It can still be saved unfinished.
+     */
+    public function eligibilityProblem(): ?string
+    {
+        return ! $this->isFeeFirst() ? null : ($this->categoryProblem()
+            ?? ((float) $this->investment_amount > 0 ? null : 'Record the visa deposit (the investment amount on Step 3) first.'));
     }
 
     /**

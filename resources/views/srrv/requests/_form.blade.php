@@ -212,13 +212,15 @@
                         PRA service fee <b x-text="'US$ ' + money(rate().usd * members)"></b> and Bureau of Immigration fee <b x-text="'₱' + money(rate().php * members)"></b>
                         <span class="text-dark/50" x-text="'(' + members + ' × US$ ' + money(rate().usd) + ' + ₱' + money(rate().php) + (downgrading ? ', with downgrading' : ', cancellation') + ')'"></span>
                     </p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3 items-end">
                         <label class="block"><span class="{{ $label }}">PRA fee billed (US$)</span>
                             <input type="number" step="0.01" min="0" name="details[pra_fee_usd]" value="{{ $details['pra_fee_usd'] ?? '' }}" :placeholder="money(rate().usd * members)" class="{{ $input }}"></label>
                         <label class="block"><span class="{{ $label }}">BI fee billed (₱)</span>
                             <input type="number" step="0.01" min="0" name="details[bi_fee_php]" value="{{ $details['bi_fee_php'] ?? '' }}" :placeholder="money(rate().php * members)" class="{{ $input }}"></label>
+                        <label class="block"><span class="{{ $label }}">AMEGA service fee (₱)</span>
+                            <input type="number" step="0.01" min="0" name="details[service_fee_php]" value="{{ $details['service_fee_php'] ?? '' }}" class="{{ $input }}"></label>
                     </div>
-                    <p class="text-[10px] text-dark/50 mt-1.5">Leave blank to charge the PRA rate above; type the amounts if the PRA's Order of Payment says otherwise.</p>
+                    <p class="text-[10px] text-dark/50 mt-1.5">Leave the PRA and BI fees blank to charge the rates above; type the amounts if the PRA's Order of Payment says otherwise. The AMEGA service fee is for the whole request and is paid with the BI fee.</p>
                 </div>
             </div>
         @elseif ($isRestamping)
@@ -291,13 +293,15 @@
                             PRA service fee <b x-text="'US$ ' + money(rate().usd * members)"></b> and Bureau of Immigration fee <b x-text="'₱' + money(rate().php * members)"></b>
                             <span class="text-dark/50" x-text="'(' + members + ' × US$ ' + money(rate().usd) + ' + ₱' + money(rate().php) + ')'"></span>
                         </p>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3 items-end">
                             <label class="block"><span class="{{ $label }}">PRA fee billed (US$)</span>
                                 <input type="number" step="0.01" min="0" name="details[pra_fee_usd]" value="{{ $details['pra_fee_usd'] ?? '' }}" :placeholder="money(rate().usd * members)" class="{{ $input }}"></label>
                             <label class="block"><span class="{{ $label }}">BI fee billed (₱)</span>
                                 <input type="number" step="0.01" min="0" name="details[bi_fee_php]" value="{{ $details['bi_fee_php'] ?? '' }}" :placeholder="money(rate().php * members)" class="{{ $input }}"></label>
+                            <label class="block"><span class="{{ $label }}">AMEGA service fee (₱)</span>
+                                <input type="number" step="0.01" min="0" name="details[service_fee_php]" value="{{ $details['service_fee_php'] ?? '' }}" class="{{ $input }}"></label>
                         </div>
-                        <p class="text-[10px] text-dark/50 mt-1.5">Leave blank to charge the PRA rate above; type the amounts if the PRA's Order of Payment says otherwise.</p>
+                        <p class="text-[10px] text-dark/50 mt-1.5">Leave the PRA and BI fees blank to charge the rates above; type the amounts if the PRA's Order of Payment says otherwise. The AMEGA service fee is for the whole request and is paid with the BI fee.</p>
                     </div>
                 </div>
             </div>

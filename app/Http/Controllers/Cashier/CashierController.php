@@ -444,7 +444,7 @@ class CashierController extends Controller
 
         return $this->srrvStatement($file, array_values(array_filter([
             (float) $file->fee_usd > 0 ? [$file->usdLabel(), 'USD', (float) $file->fee_usd, (float) $file->paid_usd] : null,
-            (float) $file->fee_php > 0 ? [$file->phpLabel(), 'PHP', (float) $file->fee_php, (float) $file->paid_php] : null,
+            (float) $file->fee_php > 0 ? [$file->phpBreakdown() ?? $file->phpLabel(), 'PHP', (float) $file->fee_php, (float) $file->paid_php] : null,
         ])), route('cashier.srrv.requests.show', $file->id));
     }
 

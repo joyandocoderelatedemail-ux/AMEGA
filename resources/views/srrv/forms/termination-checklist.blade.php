@@ -19,7 +19,7 @@
     $intestate = $withdraw && $died && $file->detail('estate') === 'intestate';
     $rates = SrrvServiceRequest::TERMINATION_FEES;
     $usd = (float) $file->fee_usd;
-    $php = (float) $file->fee_php;
+    $php = $file->biFee();
     $money = fn (float $amount) => number_format($amount, 2);
 @endphp
 <!DOCTYPE html>

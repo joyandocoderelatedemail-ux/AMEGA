@@ -54,9 +54,9 @@ test('the wizard offers PRA Submission once past it, and its steps open with the
         ->assertSeeInOrder(['Save &amp; Print Application Form', 'PRA Submission'], false);
 
     $this->actingAs($officer)->get(route('srrv.applications.pra', $file))->assertOk()
-        ->assertSee('Step 1 - PRA Application Submission')->assertSee('of 5')
+        ->assertSee('Step 1 - PRA Application Submission')->assertSee('of 6')
         ->assertSee('PRA reference number')->assertSee('Submitted to the PRA, proof uploaded')
-        ->assertSee('Visa Deposit and Payment Verification')->assertSee('PRA Evaluation and Processing')->assertSee('Document Receive')->assertSee('Client Turnover of Documents')
+        ->assertSee('Visa Deposit and Payment Verification')->assertSee('PRA Evaluation and Processing')->assertSee('Oath Taking')->assertSee('Document Receive')->assertSee('Client Turnover of Documents')
         ->assertSee('Document Checklist')->assertSee('File Document')->assertSee('Remarks')->assertSee('locked: 1', false);
 });
 
@@ -130,33 +130,41 @@ test('the PRA decision: withdrawn and declined close the file; approved goes on 
     expect($declined->fresh()->workflow_status)->toBe('denied')->and($declined->fresh()->progress_label)->toBe('Declined by PRA')
         ->and($declined->fresh()->isReleasedLocked())->toBeTrue();
 
-    // Approved: Document Receive, then the client turnover releases it.
+    // Approved: the oath taking, Document Receive, then the client turnover releases it.
     $approved = $atStep3();
     praSave($this, $officer, $approved, ['step' => 3, 'then' => 'continue', 'decision' => 'approved'])->assertRedirect(route('srrv.applications.pra', [$approved, 'step' => 4]));
+    // The oath needs its date, which cannot be in the future.
+    praSave($this, $officer, $approved, ['step' => 4, 'then' => 'continue', 'oath_at' => ''])->assertSessionHas('error', fn ($message) => str_contains($message, 'oath'));
+    praSave($this, $officer, $approved, ['step' => 4, 'then' => 'continue', 'oath_at' => today()->addDay()->toDateString()])->assertSessionHasErrors('oath_at');
+    expect($approved->fresh()->praStep())->toBe(4)->and($approved->fresh()->progress_label)->toBe('Step 4 - Oath Taking');
+    praSave($this, $officer, $approved, ['step' => 4, 'then' => 'continue', 'oath_at' => today()->subDay()->toDateString()])->assertRedirect(route('srrv.applications.pra', [$approved, 'step' => 5]));
+    expect($approved->fresh()->oath_at->toDateString())->toBe(today()->subDay()->toDateString());
+    praSave($this, $officer, $approved, ['step' => 4, 'then' => 'save', 'oath_at' => '']);
+    expect($approved->fresh()->oath_at)->not->toBeNull();
     // Document Receive needs the SRRV number the PRA issued; it goes on the file and the client's record.
-    praSave($this, $officer, $approved, ['step' => 4, 'then' => 'continue', 'remarks' => 'Received from PRA'])
+    praSave($this, $officer, $approved, ['step' => 5, 'then' => 'continue', 'remarks' => 'Received from PRA'])
         ->assertSessionHas('error', fn ($message) => str_contains($message, 'SRRV number'));
-    expect($approved->fresh()->praStep())->toBe(4);
-    praSave($this, $officer, $approved, ['step' => 4, 'then' => 'continue', 'remarks' => 'Received from PRA', 'srrv_card_number' => 'M-0071234',
+    expect($approved->fresh()->praStep())->toBe(5);
+    praSave($this, $officer, $approved, ['step' => 5, 'then' => 'continue', 'remarks' => 'Received from PRA', 'srrv_card_number' => 'M-0071234',
         'srrv_issued_on' => today()->subDay()->toDateString(), 'pra_id_valid_until' => today()->addDays(20)->toDateString()])
-        ->assertRedirect(route('srrv.applications.pra', [$approved, 'step' => 5]));
+        ->assertRedirect(route('srrv.applications.pra', [$approved, 'step' => 6]));
     expect($approved->fresh())->srrv_card_number->toBe('M-0071234')
         ->and($approved->fresh()->pra_id_valid_until->toDateString())->toBe(today()->addDays(20)->toDateString());
     $retiree = User::where('role', 'client')->where('email', 'ramon@example.com')->firstOrFail();
     expect($retiree->srrv_number)->toBe('M-0071234')->and($retiree->pra_id_valid_until->toDateString())->toBe(today()->addDays(20)->toDateString())
         ->and(ClientExpiries::all(allFiles: true)->firstWhere('key', "pra_id:user:{$retiree->id}"))->toMatchArray(['label' => 'PRA ID card', 'number' => 'M-0071234', 'days' => 20]);
-    expect(SrrvClientLookupController::continueUrl($approved->fresh()))->toBe(route('srrv.applications.pra', [$approved, 'step' => 5]));
-    praSave($this, $officer, $approved, ['step' => 5, 'then' => 'continue', 'remarks' => 'Handed to the client'])->assertSessionHas('success');
+    expect(SrrvClientLookupController::continueUrl($approved->fresh()))->toBe(route('srrv.applications.pra', [$approved, 'step' => 6]));
+    praSave($this, $officer, $approved, ['step' => 6, 'then' => 'continue', 'remarks' => 'Handed to the client'])->assertSessionHas('success');
     $approved->refresh();
     expect($approved->status)->toBe('released')->and($approved->released_at)->not->toBeNull()->and($approved->progress_label)->toBe('Released')
-        ->and($approved->praRemarks(4))->toBe('Received from PRA')->and($approved->praRemarks(5))->toBe('Handed to the client');
-    $this->actingAs($officer)->get(route('srrv.applications.pra', [$approved, 'step' => 5]))->assertOk()
+        ->and($approved->praRemarks(5))->toBe('Received from PRA')->and($approved->praRemarks(6))->toBe('Handed to the client');
+    $this->actingAs($officer)->get(route('srrv.applications.pra', [$approved, 'step' => 6]))->assertOk()
         ->assertSee('File complete')->assertSee(route('srrv.dashboard'), false);
     $this->actingAs($officer)->get(route('srrv.applications.pra', [$declined, 'step' => 3]))->assertOk()->assertDontSee('File complete');
 
     // Not fully paid: no turnover.
-    $owing = praReadyFile($officer, ['status' => 'pra', 'amount_paid' => 200, 'pra_flow' => ['step' => 5, 'decision' => 'approved', 'remarks' => []]]);
-    praSave($this, $officer, $owing, ['step' => 5, 'then' => 'continue'])->assertSessionHas('error', fn ($message) => str_contains($message, 'fully paid'));
+    $owing = praReadyFile($officer, ['status' => 'pra', 'amount_paid' => 200, 'pra_flow' => ['step' => 6, 'decision' => 'approved', 'remarks' => []]]);
+    praSave($this, $officer, $owing, ['step' => 6, 'then' => 'continue'])->assertSessionHas('error', fn ($message) => str_contains($message, 'fully paid'));
     expect($owing->fresh()->status)->toBe('pra');
 });
 
@@ -205,7 +213,7 @@ test('a notice on a file with no email saves the typed email on the file and the
     $client = User::where('role', 'client')->where('name', 'Ramon Dela Cruz')->sole();
     $client->forceFill(['email' => 'client.ramon.1'.User::PLACEHOLDER_EMAIL_DOMAIN])->save();
 
-    $this->actingAs($officer)->get(route('srrv.applications.pra', [$file, 'step' => 5]))->assertOk()
+    $this->actingAs($officer)->get(route('srrv.applications.pra', [$file, 'step' => 6]))->assertOk()
         ->assertSee('name="email"', false)->assertSee('Save email &amp; notify client', false);
 
     $notice = ['notice_for' => 'srrv-pra-turnover', 'subject' => 'Ready', 'message' => 'Your documents are ready.'];
@@ -218,4 +226,24 @@ test('a notice on a file with no email saves the typed email on the file and the
     // A file that has an email keeps it: the field is only for a file with none.
     $this->actingAs($officer)->post(route('srrv.applications.pra.notify', $file), $notice + ['email' => 'other@example.com'])->assertSessionHas('success');
     expect($file->fresh()->retiree_email)->toBe('ramon@example.com');
+});
+
+test('files already in the PRA steps move with them when Oath Taking becomes Step 4', function () {
+    $migration = require database_path('migrations/2026_12_08_090000_add_courtesy_type_to_srrv_renewals_and_oath_step.php');
+    $migration->down();
+
+    $officer = praOfficer();
+    $at = fn (int $step, array $remarks = []) => praReadyFile($officer, ['status' => 'pra', 'pra_flow' => ['step' => $step, 'decision' => 'approved', 'remarks' => $remarks]]);
+    $evaluation = $at(3);
+    $receive = $at(4, [4 => 'Received']);
+    $turnover = $at(5, [3 => 'Approved', 4 => 'Received', 5 => 'Handed over']);
+    foreach ([4, 5] as $step) {
+        $turnover->documents()->create(['document_type' => "pra_step_{$step}", 'file_path' => "srrv/{$step}.pdf", 'original_name' => "{$step}.pdf", 'status' => 'uploaded']);
+    }
+
+    $migration->up();
+
+    expect($evaluation->fresh()->praStep())->toBe(3)->and($receive->fresh()->praStep())->toBe(5)->and($receive->fresh()->praRemarks(5))->toBe('Received')
+        ->and($turnover->fresh()->praStep())->toBe(6)->and($turnover->fresh()->pra_flow['remarks'])->toBe([3 => 'Approved', 5 => 'Received', 6 => 'Handed over'])
+        ->and($turnover->documents()->orderBy('id')->pluck('document_type')->all())->toBe(['pra_step_5', 'pra_step_6']);
 });
