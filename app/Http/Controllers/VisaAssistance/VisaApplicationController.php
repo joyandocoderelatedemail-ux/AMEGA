@@ -23,6 +23,7 @@ use App\Services\VisaPaymentRecorder;
 use App\Support\AmountInWords;
 use App\Support\Approvals;
 use App\Support\CaseProgress;
+use App\Support\Countries;
 use App\Support\DateRange;
 use App\Support\DocumentStorage;
 use App\Support\FormSpec;
@@ -55,7 +56,8 @@ class VisaApplicationController extends Controller
     private const LOOKUP_LIMIT = 6;
 
     /** Plainer wording for the Non-Immigrant visa type, which is a checklist or a purpose. */
-    private const MESSAGES = ['purpose.required_without' => 'Choose the visa type.', 'destination_country.in' => 'Choose one of the destinations offered.'];
+    private const MESSAGES = ['members.*.first_name.required' => 'Enter the first name of every applicant in the group.', 'members.*.last_name.required' => 'Enter the last name of every applicant in the group.',
+        'purpose.required_without' => 'Choose the visa type.', 'destination_country.in' => 'Choose one of the destinations offered.'];
 
     /**
      * Display the counter file directory with filters.
@@ -236,15 +238,28 @@ class VisaApplicationController extends Controller
         return in_array($request->input('service'), ['e_visa', 'passporting', 'citizenship'], true) ? $request->input('service') : 'visit_visa';
     }
 
-    /** @return array{id: int, name: string, email: ?string, phone: ?string, passport: ?string, url: string} */
+    /** @return array<string, mixed> the client as the searches list them, with the details an applicant is filled from */
     private function lookupClient(User $client, string $service = 'visit_visa'): array
     {
+        // Only a full name on file: the last word is taken as the surname, as when the client becomes an applicant.
+        $parts = preg_split('/\s+/', trim((string) $client->name)) ?: [];
+        $named = filled($client->first_name) || filled($client->last_name);
+        $lastName = $named ? (string) $client->last_name : (count($parts) > 1 ? (string) array_pop($parts) : '');
+
         return [
             'id' => $client->id,
             'name' => $client->full_name,
             'email' => $client->real_email,
             'phone' => $client->phone,
             'passport' => $client->passport_number,
+            'details' => [
+                'first_name' => $named ? (string) $client->first_name : implode(' ', $parts),
+                'last_name' => $lastName,
+                'date_of_birth' => (string) $client->date_of_birth?->toDateString(),
+                'nationality' => (string) $client->nationality,
+                'passport_number' => (string) $client->passport_number,
+                'passport_expiry_date' => (string) $client->passport_expiry?->toDateString(),
+            ],
             'url' => route('visa.visit.file', array_filter(['client' => $client->id, 'service' => $service === 'visit_visa' ? null : $service])),
         ];
     }
@@ -394,6 +409,18 @@ class VisaApplicationController extends Controller
             $this->carryOver($request, $application, $applicant);
         }
 
+        // A group E-Visa: the other applicants typed on Step 1. A copied file with several people is a group too.
+        if ($serviceType === 'e_visa') {
+            foreach ($application->isGroupPackage() ? array_values($validated['members'] ?? []) : [] as $member) {
+                $picked = filled($member['client_id'] ?? null) ? User::where('role', 'client')->find($member['client_id']) : null;
+                unset($member['client_id']);
+                $this->addApplicant($application, $member + ($picked ? $picked->only(['middle_name', 'suffix', 'gender', 'passport_country']) : []));
+            }
+            if (! $application->isGroupPackage() && $application->applicants()->count() > 1) {
+                $application->update(['applicant_type' => 'group']);
+            }
+        }
+
         // An E-Visa goes to the admin later, at Step 4 with its fee; the others are sent as they are opened.
         if (! $isEVisa) {
             DeskApproval::saved($application, $request->user(), 'Visa Assistance', (string) $application->client_name, 'admin.visa-approvals.index');
@@ -423,6 +450,7 @@ class VisaApplicationController extends Controller
             'purpose' => $application->service_type === 'visit_visa' ? $application->purpose : null,
             'processing_speed' => $application->service_type === 'visit_visa' ? $application->processing_speed : null,
             'pax' => $application->service_type === 'visit_visa' ? max(1, $application->applicants->count()) : null,
+            'applicant_type' => $application->service_type === 'e_visa' ? $application->applicant_type : null,
             'passport_type' => $application->passport_type,
             'embassy_country' => $application->embassy_country,
             'claim_type' => $application->service_type === 'citizenship' ? $application->purpose : null,
@@ -572,6 +600,10 @@ class VisaApplicationController extends Controller
 
         $validated = $request->validate($this->rulesFor($application->service_type), self::MESSAGES);
 
+        if ($application->isEVisa() && ($validated['applicant_type'] ?? null) === 'individual' && $application->applicants()->count() > 1) {
+            throw ValidationException::withMessages(['applicant_type' => 'This file has several applicants: remove the others first to make it Individual.']);
+        }
+
         $destinationCountry = $application->service_type === 'citizenship' ? 'USA' : ($validated['destination_country'] ?? null);
         $processingSpeed = $validated['processing_speed'] ?? 'regular';
         [$checklistKey, $purpose] = $application->service_type === 'visit_visa' ? $this->visaType($validated) : [null, $application->service_type === 'citizenship' ? ($validated['claim_type'] ?? $application->purpose) : null];
@@ -617,7 +649,10 @@ class VisaApplicationController extends Controller
             'remarks' => $validated['remarks'] ?? null,
         ]);
 
-        DeskApproval::saved($application, $request->user(), 'Visa Assistance', (string) $application->client_name, 'admin.visa-approvals.index', $application->wasChanged());
+        // An E-Visa still at Step 2 is sent from there, with its applicants and fee, not by an edit.
+        if (! ($application->isEVisa() && $application->status === 'agreement' && $application->approval_status === null)) {
+            DeskApproval::saved($application, $request->user(), 'Visa Assistance', (string) $application->client_name, 'admin.visa-approvals.index', $application->wasChanged());
+        }
 
         ActivityLogger::log('Visa Assistance', 'UPDATE', "Updated transaction {$application->reference}");
 
@@ -1388,6 +1423,10 @@ class VisaApplicationController extends Controller
     private function agreementApplicants(VisaApplication $application): int
     {
         $named = max(1, $application->applicants->count());
+        // A group E-Visa names everyone it is priced for.
+        if ($application->isEVisaGroup()) {
+            return $named;
+        }
         // A destination priced by visa duration (the UAE) is priced by the file's own duration.
         $price = (float) (VisaPricingTier::forDuration($application->destination_country, $application->visa_duration_days)?->amount
             ?? VisaPricingTier::rateFor($application->destination_country)?->amount);
@@ -1510,6 +1549,10 @@ class VisaApplicationController extends Controller
             return $locked;
         }
 
+        if ($refusal = $this->applicantsRefusal($application)) {
+            return $refusal;
+        }
+
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:255'],
             'middle_name' => ['nullable', 'string', 'max:255'],
@@ -1524,9 +1567,36 @@ class VisaApplicationController extends Controller
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
 
+        $people = $application->feeHeadcount();
+        $applicant = $this->addApplicant($application, $validated);
+
+        // A second person makes an E-Visa a group; its fees follow the number of people.
+        if ($application->isEVisa() && ! $application->isGroupPackage() && $application->applicants()->count() > 1) {
+            $application->update(['applicant_type' => 'group']);
+        }
+        $application->repriceFrom($people);
+
+        return back()->with('success', "Applicant #{$applicant->applicant_number} added.");
+    }
+
+    /** Why an E-Visa's applicants cannot change now (the admin has the file, or approved it with its fee), or null. */
+    private function applicantsRefusal(VisaApplication $application): ?RedirectResponse
+    {
+        return $application->applicantsLocked()
+            ? back()->with('error', 'The applicants are locked once the file is with the admin or approved, because the fee is per person.')
+            : null;
+    }
+
+    /**
+     * Put a person on the file as its next applicant.
+     *
+     * @param  array<string, mixed>  $details
+     */
+    private function addApplicant(VisaApplication $application, array $details): VisaApplicant
+    {
         $nextNumber = ((int) $application->applicants()->max('applicant_number')) + 1;
 
-        $applicant = $application->applicants()->create($validated + [
+        $applicant = $application->applicants()->create($details + [
             'applicant_number' => $nextNumber,
             'is_primary' => $nextNumber === 1,
         ]);
@@ -1543,7 +1613,7 @@ class VisaApplicationController extends Controller
 
         ActivityLogger::log('Visa Assistance', 'ADD_APPLICANT', "Added applicant #{$nextNumber} to {$application->reference}");
 
-        return back()->with('success', "Applicant #{$nextNumber} added.");
+        return $applicant;
     }
 
     /**
@@ -1555,13 +1625,19 @@ class VisaApplicationController extends Controller
             return $locked;
         }
 
+        if ($refusal = $this->applicantsRefusal($application)) {
+            return $refusal;
+        }
+
         $client = ClientAccountService::findOrCreateClient([
             'name' => $application->client_name,
             'email' => $application->client_email,
             'phone' => $application->client_phone,
         ]);
 
+        $people = $application->feeHeadcount();
         $applicant = $application->addClientAsApplicant($client);
+        $application->repriceFrom($people);
 
         ActivityLogger::log('Visa Assistance', 'ADD_APPLICANT', "Added the client as applicant #{$applicant->applicant_number} to {$application->reference}");
 
@@ -1581,7 +1657,22 @@ class VisaApplicationController extends Controller
             return back()->with('error', 'That applicant does not belong to this file.');
         }
 
+        if ($refusal = $this->applicantsRefusal($application)) {
+            return $refusal;
+        }
+
+        if ($application->isEVisa() && $application->applicants()->count() <= 1) {
+            return back()->with('error', 'An E-Visa needs at least one applicant.');
+        }
+
+        $people = $application->feeHeadcount();
         $applicant->delete();
+
+        // The first one left is the primary applicant once the primary is taken off.
+        if ($application->isEVisa() && $applicant->is_primary) {
+            $application->applicants()->orderBy('applicant_number')->first()?->update(['is_primary' => true]);
+        }
+        $application->repriceFrom($people);
 
         ActivityLogger::log('Visa Assistance', 'REMOVE_APPLICANT', "Removed an applicant from {$application->reference}");
 
@@ -1699,7 +1790,10 @@ class VisaApplicationController extends Controller
         ];
 
         if ($serviceType === 'e_visa') {
-            $rules['destination_country'] = [request()->routeIs('visa.applications.store') ? 'required' : 'nullable', 'string', 'max:255'];
+            // A new file picks a country from the list; a file already open keeps its destination.
+            $rules['destination_country'] = request()->routeIs('visa.applications.store')
+                ? ['required', 'string', Rule::in(Countries::all())]
+                : ['nullable', 'string', 'max:255'];
         }
 
         if ($serviceType === 'visit_visa') {
@@ -1719,6 +1813,20 @@ class VisaApplicationController extends Controller
 
         if ($serviceType === 'e_visa') {
             $rules['applicant_type'] = ['nullable', 'in:'.implode(',', VisaApplication::APPLICANT_TYPES)];
+            // The other people of a group, typed on Step 1; read only when the file is a group.
+            if (request()->input('applicant_type') === 'group' && request()->routeIs('visa.applications.store')) {
+                $rules += [
+                    'members' => ['nullable', 'array', 'max:50'],
+                    // Picked from the client list: what the form does not ask comes from their record.
+                    'members.*.client_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('role', 'client')],
+                    'members.*.first_name' => ['required', 'string', 'max:255'],
+                    'members.*.last_name' => ['required', 'string', 'max:255'],
+                    'members.*.date_of_birth' => ['nullable', 'date', 'before:today'],
+                    'members.*.nationality' => ['nullable', 'string', 'max:100'],
+                    'members.*.passport_number' => ['nullable', 'string', 'max:100'],
+                    'members.*.passport_expiry_date' => ['nullable', 'date'],
+                ];
+            }
         }
 
         if ($serviceType === 'citizenship') {
@@ -1809,8 +1917,10 @@ class VisaApplicationController extends Controller
             'visa_fee' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $serviceFee = (float) $validated['service_fee'];
-        $visaFee = (float) ($validated['visa_fee'] ?? 0);
+        // A group is priced per person: the fees typed are for one, the file keeps the total.
+        $people = $application->feeHeadcount();
+        $serviceFee = round((float) $validated['service_fee'], 2) * $people;
+        $visaFee = round((float) ($validated['visa_fee'] ?? 0), 2) * $people;
 
         return [
             'service_fee' => $serviceFee,
@@ -1835,6 +1945,10 @@ class VisaApplicationController extends Controller
 
         if ((float) $application->total_amount <= 0) {
             return back()->with('error', 'Enter the fee first.');
+        }
+
+        if ($application->isEVisaGroup() && $application->applicants()->count() < 2) {
+            return back()->with('error', 'This is a group E-Visa with one applicant: add the others first, or change it to Individual with Edit.');
         }
 
         if ($application->isAwaitingApproval()) {

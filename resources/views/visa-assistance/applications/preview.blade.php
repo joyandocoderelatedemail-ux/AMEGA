@@ -159,6 +159,20 @@
         </div>
     </div>
 
+    @if ($application->isEVisaGroup())
+        @php $people = $application->applicants; @endphp
+        <div class="{{ $card }}">
+            <h2 class="font-heading text-sm font-extrabold text-dark mb-1">Applicants</h2>
+            <p class="text-[11px] text-dark/50 mb-4">{{ $people->count() }} on this file, at {{ $money(((float) $application->service_fee + (float) $application->visa_fee) / max(1, $people->count())) }} per person.</p>
+            <ul class="divide-y divide-gray-100">
+                @foreach ($people as $person)
+                    <li class="py-2 flex flex-wrap justify-between gap-2 text-xs"><span class="font-semibold text-dark">{{ $loop->iteration }}. {{ $person->full_name }}</span>
+                        <span class="text-dark/60">{{ collect([$person->nationality, $person->passport_number ? 'Passport '.$person->passport_number : null])->filter()->implode(' · ') ?: '—' }}</span></li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <!-- The draft form, read-only, one per applicant -->
     @php
         $worksheet = \App\Support\VisaWorksheets::forFile($application);

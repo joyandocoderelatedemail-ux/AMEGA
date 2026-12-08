@@ -168,20 +168,24 @@
     @php $hideDetails = ($application->service_type === 'visit_visa' && in_array($application->status, ['agreement', 'requirements', 'drafting', 'lodged', 'result'], true)) || ($application->isFeeFirst() && in_array($application->status, ['agreement', 'requirements', 'drafting', 'appointment', 'result'], true)); @endphp
     {{-- E-Visa Step 3 shows Fees only while a balance is outstanding. --}}
     @php $eVisaOwes = $application->isFeeFirst() && $application->status === 'requirements' && $application->outstandingBalance() > 0; @endphp
-    @unless ($hideDetails)
+    {{-- A group E-Visa lists its people at Step 2, where they set the fee; locked once the file is with the admin. --}}
+    @php $groupPeople = $application->isEVisaGroup() && $application->status === 'agreement'; $peopleLocked = $application->applicantsLocked(); @endphp
+    @if (! $hideDetails || $groupPeople)
     <!-- Applicants -->
     <div id="applicants" class="scroll-mt-32 rounded-2xl bg-white border border-gray-200 shadow-card overflow-hidden mb-6"
          x-data="{ adding: {{ $errors->has('first_name') ? 'true' : 'false' }} }">
         <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
             <div>
                 <h2 class="font-heading text-sm font-extrabold text-dark">Applicants</h2>
-                <p class="text-[11px] text-dark/45 mt-0.5">{{ $application->applicants->count() }} on this file</p>
+                <p class="text-[11px] text-dark/45 mt-0.5">{{ $application->applicants->count() }} on this file{{ $groupPeople ? ($peopleLocked ? ' · locked with the fee' : ' · the fee is per person') : '' }}</p>
             </div>
+            @unless ($peopleLocked)
             <button type="button" @click="adding = !adding"
                     class="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-primary hover:text-primary transition-all">
                 <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
                 <span x-text="adding ? 'Close' : 'Add applicant'">Add applicant</span>
             </button>
+            @endunless
         </div>
 
         @if($application->applicants->isEmpty())
@@ -201,7 +205,7 @@
         @else
             @php
                 // AMEGA's application form for the destination, filled per applicant.
-                $worksheet = \App\Support\VisaWorksheets::forFile($application);
+                $worksheet = $application->isEVisa() ? null : \App\Support\VisaWorksheets::forFile($application);
             @endphp
             <ul class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-2 gap-3">
                 @foreach($application->applicants as $applicant)
@@ -281,6 +285,7 @@
                             </div>
                         @endif
 
+                        @unless ($peopleLocked)
                         <form method="POST" action="{{ route('visa.applicants.destroy', [$application, $applicant]) }}"
                               class="absolute top-3 right-3 m-0"
                               onsubmit="return confirm({{ Js::from('Remove '.$applicant->full_name.' from this file?') }});">
@@ -290,14 +295,21 @@
                                 <i data-lucide="trash-2" class="w-4 h-4"></i>
                             </button>
                         </form>
+                        @endunless
                     </li>
                 @endforeach
             </ul>
         @endif
 
         <div x-show="adding" x-cloak class="px-6 py-5 border-t border-gray-100 bg-gray-50/60">
-            <form method="POST" action="{{ route('visa.applicants.store', $application) }}">
+            <form method="POST" action="{{ route('visa.applicants.store', $application) }}" x-ref="addForm">
                 @csrf
+                @if ($groupPeople)
+                    {{-- Picked from the client list: fills the boxes below, to check before adding. --}}
+                    <div class="mb-4" @client-picked="Object.entries($event.detail.details).forEach(([key, value]) => { if ($refs.addForm.elements[key]) $refs.addForm.elements[key].value = value; })">
+                        @include('visa-assistance.partials._client-picker', ['pickerId' => 'applicant-search'])
+                    </div>
+                @endif
                 <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                     <div>
                         <label for="first_name" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">First Name *</label>
@@ -345,7 +357,7 @@
         </div>
     </div>
 
-    @endunless
+    @endif
 
     @if (! $hideDetails || $application->status === 'lodged' || $eVisaOwes)
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">

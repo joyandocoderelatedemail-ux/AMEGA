@@ -298,7 +298,7 @@ class VisaApprovalController extends Controller
             'client' => $file->client_name,
             'detail' => $file->destination_country,
             'summary' => (float) $file->total_amount > 0
-                ? 'fee '.$money($file->total_amount).' · paid '.$money($file->amount_paid).' · balance '.$money($file->outstandingBalance())
+                ? ($file->isEVisaGroup() ? 'Group of '.$file->feeHeadcount().' · ' : '').'fee '.$money($file->total_amount).' · paid '.$money($file->amount_paid).' · balance '.$money($file->outstandingBalance())
                 : null,
             'agent' => $file->acknowledgedBy?->name,
             'reviewer' => $file->reviewedBy?->name,

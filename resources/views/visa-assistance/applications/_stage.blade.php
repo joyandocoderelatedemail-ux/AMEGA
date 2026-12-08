@@ -97,6 +97,13 @@
                     @endforeach
                 @endforeach
             </ul>
+            {{-- E-Visa: whose passport copy is not filed yet. A reminder only. --}}
+            @if ($noPassport = $application->missingPassportCopies())
+                <div class="mb-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-[11px] text-amber-900">
+                    <p><b>No passport copy yet:</b> {{ implode(', ', $noPassport) }}.</p>
+                    <p class="mt-1">A reminder only: the file can still move on.{{ $application->isGroupPackage() ? ' File each one as Passport Scan and choose the applicant.' : '' }}</p>
+                </div>
+            @endif
             {{-- A flow that tracks where the documents stand (the UAE): Pending, Complete, On Hold, For Verification. --}}
             @if ($application->flowRule('document_statuses'))
                 @php $docStatus = $application->documents_status ?? 'pending'; @endphp
@@ -173,23 +180,28 @@
                     $held = $application->isAwaitingApproval();
                     $approved = $application->approval_status === \App\Models\VisaApplication::APPROVAL_APPROVED;
                     $feeLocked = $held || $approved;
+                    // A group is priced per person: the fees typed are for one, the total is for everyone on the file.
+                    $people = $application->feeHeadcount();
+                    $perPerson = $application->isEVisaGroup() ? ' per person' : '';
+                    $serviceRate = round((float) $application->service_fee / $people, 2);
+                    $visaRate = round((float) $application->visa_fee / $people, 2);
                 @endphp
                 {{-- The total follows what is typed; Save fee stores it. --}}
                 <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
-                      x-data="{ service: {{ Js::from(old('service_fee', (float) $application->service_fee)) }}, visa: {{ Js::from(old('visa_fee', (float) $application->visa_fee)) }}, extra: {{ (float) $application->rush_fee + (float) $application->insurance_fee + (float) $application->etravel_fee }},
-                              get total() { return (parseFloat(this.service) || 0) + (parseFloat(this.visa) || 0) + this.extra; } }">
+                      x-data="{ service: {{ Js::from(old('service_fee', $serviceRate)) }}, visa: {{ Js::from(old('visa_fee', $visaRate)) }}, people: {{ $people }}, extra: {{ (float) $application->rush_fee + (float) $application->insurance_fee + (float) $application->etravel_fee }},
+                              get total() { return ((parseFloat(this.service) || 0) + (parseFloat(this.visa) || 0)) * this.people + this.extra; } }">
                     @csrf
                     <div>
-                        <label for="ev_service_fee" class="{{ $label }}">Service fee (PHP) *</label>
-                        <input id="ev_service_fee" type="number" step="0.01" min="0" name="service_fee" required x-model="service" @disabled($feeLocked) value="{{ old('service_fee', (float) $application->service_fee) }}" class="{{ $field }}">
+                        <label for="ev_service_fee" class="{{ $label }}">Service fee{{ $perPerson }} (PHP) *</label>
+                        <input id="ev_service_fee" type="number" step="0.01" min="0" name="service_fee" required x-model="service" @disabled($feeLocked) value="{{ old('service_fee', $serviceRate) }}" class="{{ $field }}">
                         @error('service_fee') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                     </div>
                     <div>
-                        <label for="ev_visa_fee" class="{{ $label }}">Visa fee (PHP)</label>
-                        <input id="ev_visa_fee" type="number" step="0.01" min="0" name="visa_fee" x-model="visa" @disabled($feeLocked) value="{{ old('visa_fee', (float) $application->visa_fee) }}" class="{{ $field }}">
+                        <label for="ev_visa_fee" class="{{ $label }}">Visa fee{{ $perPerson }} (PHP)</label>
+                        <input id="ev_visa_fee" type="number" step="0.01" min="0" name="visa_fee" x-model="visa" @disabled($feeLocked) value="{{ old('visa_fee', $visaRate) }}" class="{{ $field }}">
                     </div>
                     <div>
-                        <p class="{{ $label }}">Total</p>
+                        <p class="{{ $label }}">Total{{ $perPerson ? ' for '.$people.' '.\Illuminate\Support\Str::plural('person', $people) : '' }}</p>
                         <p class="h-[38px] flex items-center text-sm font-bold text-dark">{{ $application->currency }}&nbsp;<span x-text="total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })">{{ number_format((float) $application->total_amount, 2) }}</span></p>
                     </div>
                     @unless ($feeLocked)

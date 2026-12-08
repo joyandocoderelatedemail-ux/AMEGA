@@ -48,11 +48,11 @@
         @endif
 
         <div class="px-6 py-5 border-t border-gray-100 bg-gray-50/60">
-            {{-- E-Visa and Non-Immigrant files are not filed per applicant: an "other" document says what it is in Remarks instead. --}}
-            @php $perFile = $application->isFeeFirst() || $application->usesSteps(); @endphp
+            {{-- E-Visa and Non-Immigrant files are not filed per applicant (a group E-Visa is): an "other" document says what it is in Remarks instead. --}}
+            @php $perFile = $application->isFeeFirst() || $application->usesSteps(); $choosesApplicant = ! $perFile || $application->isEVisaGroup(); @endphp
             <form method="POST" action="{{ route('visa.documents.store', $application) }}" enctype="multipart/form-data" x-data="{ type: {{ Js::from($documentTypes[0] ?? '') }} }">
                 @csrf
-                <div class="grid grid-cols-1 gap-3 {{ $perFile ? 'sm:grid-cols-3' : 'sm:grid-cols-4' }}">
+                <div class="grid grid-cols-1 gap-3 {{ $choosesApplicant ? 'sm:grid-cols-4' : 'sm:grid-cols-3' }}">
                     <div>
                         <label for="document_type" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Document Type</label>
                         <select id="document_type" name="document_type" x-model="type"
@@ -68,7 +68,8 @@
                         <input id="doc_remarks" type="text" name="remarks" maxlength="255" placeholder="What is this document?" :disabled="type !== 'other'"
                                class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-dark text-xs focus:outline-none focus:ring-2 focus:ring-primary">
                     </div>
-                    @else
+                    @endif
+                    @if ($choosesApplicant)
                     <div>
                         <label for="visa_applicant_id" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Applicant</label>
                         <select id="visa_applicant_id" name="visa_applicant_id"

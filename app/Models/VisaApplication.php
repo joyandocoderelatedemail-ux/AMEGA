@@ -1064,6 +1064,64 @@ class VisaApplication extends Model
         return $this->applicant_type === 'group';
     }
 
+    /** An E-Visa for a group: its applicants are listed at Step 2, its fees are per person, its documents per applicant. */
+    public function isEVisaGroup(): bool
+    {
+        return $this->isEVisa() && $this->isGroupPackage();
+    }
+
+    /** How many people the fees are charged for: every applicant of a group E-Visa, else the file as one. */
+    public function feeHeadcount(): int
+    {
+        return $this->isEVisaGroup() ? max(1, $this->applicants()->count()) : 1;
+    }
+
+    /** An E-Visa's applicants set its fee, so they stay as the admin is checking (or approved) them. */
+    public function applicantsLocked(): bool
+    {
+        return $this->isEVisa() && ($this->isAwaitingApproval() || $this->approval_status === self::APPROVAL_APPROVED);
+    }
+
+    /**
+     * An applicant was added to, or taken off, a group E-Visa: the fee per person stays, the totals follow the count.
+     */
+    public function repriceFrom(int $oldCount): void
+    {
+        $count = $this->feeHeadcount();
+        if (! $this->isEVisaGroup() || $count === $oldCount || (float) $this->service_fee + (float) $this->visa_fee <= 0) {
+            return;
+        }
+
+        $serviceFee = round((float) $this->service_fee / max(1, $oldCount), 2) * $count;
+        $visaFee = round((float) $this->visa_fee / max(1, $oldCount), 2) * $count;
+        $this->update([
+            'service_fee' => $serviceFee,
+            'visa_fee' => $visaFee,
+            'total_amount' => $serviceFee + $visaFee + (float) $this->rush_fee + (float) $this->insurance_fee + (float) $this->etravel_fee,
+        ]);
+    }
+
+    /**
+     * E-Visa applicants with no passport copy filed yet (a reminder, it does not hold the file): per applicant in a
+     * group, any passport copy on the file for one person.
+     *
+     * @return list<string>
+     */
+    public function missingPassportCopies(): array
+    {
+        if (! $this->isEVisa()) {
+            return [];
+        }
+
+        $copies = $this->documents->where('document_type', 'passport_scan');
+        if (! $this->isGroupPackage()) {
+            return $copies->isEmpty() ? [(string) $this->client_name] : [];
+        }
+
+        return $this->applicants->reject(fn (VisaApplicant $applicant) => $copies->contains('visa_applicant_id', $applicant->id))
+            ->map(fn (VisaApplicant $applicant) => $applicant->full_name)->values()->all();
+    }
+
     /**
      * A visit visa to Australia or New Zealand needs no embassy appearance.
      */

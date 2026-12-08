@@ -17,16 +17,27 @@
     $startStep = $errors->any() ? 1 : 0;
     $label = 'block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1';
     $field = 'w-full h-11 px-3.5 rounded-xl bg-white border border-gray-200 text-dark text-sm placeholder:text-dark/40 focus:outline-none focus:ring-2 focus:ring-primary';
+    $isEVisa = ! $isPassport && ! $isCitizen;
+    // The price list and older files shorten a few names; the dropdown has the full ones.
+    $fullNames = ['USA' => 'United States', 'UK' => 'United Kingdom', 'UAE' => 'United Arab Emirates', 'Korea' => 'South Korea'];
+    $startCountry = trim(str_replace('(Schengen)', '', (string) old('destination_country', $prefillCountry ?? '')));
+    $startCountry = \App\Support\Countries::normalize($fullNames[$startCountry] ?? $startCountry);
+    $startCountry = in_array($startCountry, \App\Support\Countries::all(), true) ? $startCountry : '';
+    $blankMember = ['client_id' => '', 'first_name' => '', 'last_name' => '', 'date_of_birth' => '', 'nationality' => '', 'passport_number' => '', 'passport_expiry_date' => ''];
     $state = [
         'name' => old('client_name', $picked['name'] ?? ''),
         'email' => old('client_email', $picked['email'] ?? ''),
         'phone' => old('client_phone', $picked['phone'] ?? ''),
         'pickedId' => $picked['id'] ?? null,
-        'destination' => old('destination_country', $prefillCountry ?? ''),
+        'destination' => $startCountry,
         'passportType' => old('passport_type', ''),
         'embassy' => old('embassy_country', ''),
         'claimType' => old('claim_type', ''),
         'parent' => old('us_citizen_parent', ''),
+        'applicantType' => old('applicant_type', 'individual') === 'group' ? 'group' : 'individual',
+        'members' => array_values(array_map(fn ($member) => array_merge($blankMember, array_map('strval', array_intersect_key((array) $member, $blankMember))), (array) old('members', []))),
+        // "New file from this one": the earlier file's other applicants are copied when this one is saved.
+        'copiedMembers' => $isEVisa && old('copy_from') ? max(0, (\App\Models\VisaApplication::withCount('applicants')->find((int) old('copy_from'))?->applicants_count ?? 0) - 1) : 0,
     ];
 @endphp
 
@@ -39,9 +50,6 @@
         @csrf
         @include('visa-assistance.visit-visa._copied-from')
         <input type="hidden" name="service_type" value="{{ $serviceType }}">
-        @unless ($isPassport || $isCitizen)
-            <input type="hidden" name="applicant_type" value="individual">
-        @endunless
 
         <div class="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-card">
             @include('visa-assistance.visit-visa._stepper', [
@@ -181,7 +189,7 @@
                                 <span class="w-6 h-6 rounded-full bg-primary/10 text-primary font-heading font-extrabold text-xs flex items-center justify-center shrink-0">{{ $number }}</span>
                                 <span class="pt-0.5"><strong class="text-dark">{{ $stepTitle }}</strong>: {{ [
                                     0 => 'we check that the client can apply and what is needed.',
-                                    1 => $isCitizen ? "we take the client's details, whether it is a CRBA or a first-time passport, and the US citizen parent." : "we take the client's details and the destination.",
+                                    1 => $isCitizen ? "we take the client's details, whether it is a CRBA or a first-time passport, and the US citizen parent." : "we take the client's details and the destination".($isEVisa ? ', for one person or a group.' : '.'),
                                     2 => 'the service agreement is printed and signed by the client; we enter the fee and send the file to the admin, and once approved it goes to the cashier for payment.',
                                     3 => 'we collect the documents and the client signs the Acknowledgment of Documents.',
                                     4 => $isCitizen ? 'we file the application (eCRBA, or the DS-11 with the fee paid), request the Embassy appointment, and record its date.' : ($isPassport ? 'we record the DFA appointment (Philippine passport) or the embassy submission (foreign passport).' : 'we enter the details on the e-visa site and keep the reference number it gives, or a copy of what was submitted.'),
@@ -258,10 +266,9 @@
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div class="sm:col-span-1">
                         <label for="destination_country" class="{{ $label }}">Destination country *</label>
-                        <input id="destination_country" type="text" name="destination_country" x-model="destination" list="ev-countries" maxlength="255" class="{{ $field }}" :class="problems.destination && 'border-rose-400'">
-                        <datalist id="ev-countries">
-                            @foreach ($countryRates as $rate)<option value="{{ $rate->country }}"></option>@endforeach
-                        </datalist>
+                        <div @country-selected="destination = $event.detail.value">
+                            <x-country-select name="destination_country" :value="$startCountry" placeholder="Choose a country" class="h-11 !text-sm" />
+                        </div>
                         <p x-show="problems.destination" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.destination"></p>
                     </div>
                 @endif
@@ -270,6 +277,52 @@
                         <input id="remarks" type="text" name="remarks" maxlength="2000" value="{{ old('remarks') }}" class="{{ $field }}">
                     </div>
                 </div>
+
+                @if ($isEVisa)
+                {{-- One applicant, or a group: the steps are the same, the file covers more people and is priced per person. --}}
+                <fieldset>
+                    <legend class="{{ $label }}">Application type *</legend>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        @foreach (['individual' => ['Individual', 'The client only: one applicant, one set of documents.'], 'group' => ['Group', 'Several people on one file, priced per person.']] as $value => [$text, $hint])
+                            <label class="flex items-start gap-3 p-3.5 rounded-xl bg-white border cursor-pointer" :class="applicantType === '{{ $value }}' ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200 hover:border-gray-300'">
+                                <input type="radio" name="applicant_type" value="{{ $value }}" x-model="applicantType" class="mt-0.5 w-4 h-4 text-primary border-gray-300 focus:ring-primary">
+                                <span><span class="block text-xs font-bold text-dark">{{ $text }}</span><span class="block text-[11px] text-dark/50 mt-0.5">{{ $hint }}</span></span>
+                            </label>
+                        @endforeach
+                    </div>
+                </fieldset>
+
+                <div x-show="applicantType === 'group'" @if ($state['applicantType'] !== 'group') style="display: none" @endif class="space-y-3">
+                    <div>
+                        <h4 class="text-sm font-bold text-dark">Other applicants</h4>
+                        <p class="text-[11px] text-dark/50">The client above is applicant 1. Search the client list for everyone else travelling, or type them by hand; you can still add or remove people at Step 2, until the file is sent to the admin.</p>
+                        <p x-show="copiedMembers > 0" x-cloak class="mt-1 text-[11px] font-semibold text-primary" x-text="copiedMembers + (copiedMembers === 1 ? ' other applicant is' : ' other applicants are') + ' copied from the earlier file when you save. Add only new people here.'"></p>
+                    </div>
+                    <div @client-picked="addClient($event.detail)">
+                        @include('visa-assistance.partials._client-picker', ['pickerId' => 'ev-member-search'])
+                    </div>
+                    <p x-show="memberNotice" x-cloak class="text-[11px] font-semibold text-amber-800" x-text="memberNotice"></p>
+                    <template x-for="(member, i) in members" :key="i">
+                        <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                            <div class="flex items-center justify-between gap-3 mb-3">
+                                <p class="text-xs font-bold text-dark"><span x-text="'Applicant ' + (i + 2 + copiedMembers)"></span><span x-show="member.client_id" class="ml-2 font-semibold text-emerald-700">From the client list</span></p>
+                                <input type="hidden" :name="'members[' + i + '][client_id]'" :value="member.client_id" :disabled="applicantType !== 'group'">
+                                <button type="button" @click="members.splice(i, 1)" class="text-[11px] font-bold text-rose-600 hover:underline">Remove</button>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                @foreach (['first_name' => ['First name *', 'text'], 'last_name' => ['Last name *', 'text'], 'date_of_birth' => ['Date of birth', 'date'], 'nationality' => ['Nationality', 'text'], 'passport_number' => ['Passport no.', 'text'], 'passport_expiry_date' => ['Passport expiry', 'date']] as $key => [$text, $type])
+                                    <label class="block"><span class="{{ $label }}">{{ $text }}</span>
+                                        <input type="{{ $type }}" :name="'members[' + i + '][{{ $key }}]'" x-model="member.{{ $key }}" :disabled="applicantType !== 'group'" class="{{ $field }}"></label>
+                                @endforeach
+                            </div>
+                        </div>
+                    </template>
+                    <button type="button" @click="addMember()" class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-primary hover:text-primary transition-all">
+                        <i data-lucide="user-plus" class="w-4 h-4"></i> Type someone not in the client list
+                    </button>
+                    <p x-show="problems.members" x-cloak class="text-[11px] font-semibold text-rose-600" x-text="problems.members"></p>
+                </div>
+                @endif
 
                 <div class="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-4 border-t border-gray-100">
                     <button type="button" @click="submit($event)"
@@ -302,6 +355,18 @@
             ...state,
             step: startStep,
             problems: {},
+            memberNotice: '',
+            addMember() { this.memberNotice = ''; this.members.push(@js($blankMember)); },
+            // Someone picked from the client list: filled from their record, once each.
+            addClient(client) {
+                this.memberNotice = '';
+                if (String(client.id) === String(this.pickedId) || this.members.some(member => String(member.client_id) === String(client.id))) {
+                    this.memberNotice = client.name + ' is already on this file.';
+                    return;
+                }
+                this.members.push({ ...@js($blankMember), ...client.details, client_id: String(client.id) });
+                delete this.problems.members;
+            },
             submit(event) {
                 this.problems = {};
                 if (!this.name.trim()) this.problems.name = "Enter the client's full name.";
@@ -312,7 +377,11 @@
                 if (!this.passportType) this.problems.passport = 'Choose the passport.';
                 if (this.passportType === 'foreign' && !this.embassy) this.problems.embassy = 'Choose the embassy.';
                 @else
-                if (!this.destination.trim()) this.problems.destination = 'Choose or type the destination country.';
+                if (!this.destination.trim()) this.problems.destination = 'Choose the destination country.';
+                if (this.applicantType === 'group') {
+                    if (!this.members.length && !this.copiedMembers) this.problems.members = 'Add at least one other applicant, or choose Individual.';
+                    else if (this.members.some(member => !member.first_name.trim() || !member.last_name.trim())) this.problems.members = 'Enter the first and last name of every applicant, or remove the empty one.';
+                }
                 @endif
                 if (Object.keys(this.problems).length) return;
                 event.target.closest('form').submit();
