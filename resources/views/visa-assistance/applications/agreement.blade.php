@@ -10,7 +10,7 @@
     $peso = fn (float $amount) => $blank ? '' : 'PhP '.number_format($amount, 2);
     $subtotal = (float) $application->service_fee + (float) $application->visa_fee;
     $total = (float) $application->total_amount;
-    $paid = (float) $application->amount_paid;
+    $payments = $blank ? [] : $application->paymentDetails();
 
     // The tourist visa price list as printed on the blank agreement. A filled one lists only what the client availed.
     $touristRows = [
@@ -200,17 +200,18 @@
             <thead><tr><th>Date Paid</th><th>OR/SOA No.</th><th>Particulars</th><th>Payment</th><th>Balance</th></tr></thead>
             <tbody>
                 <tr><td contenteditable="true"></td><td contenteditable="true"></td><td><strong>TOTAL SERVICE FEE</strong></td><td></td><td class="num">{{ $peso($total) }}</td></tr>
-                <tr>
-                    <td contenteditable="true"></td><td contenteditable="true"></td><td>Deposit</td>
-                    <td class="num">{{ $paid > 0 && $paid < $total ? $peso($paid) : '' }}</td>
-                    <td class="num">{{ $paid > 0 && $paid < $total ? $peso($total - $paid) : '' }}</td>
-                </tr>
-                <tr><td contenteditable="true"></td><td contenteditable="true"></td><td>Deposit</td><td contenteditable="true"></td><td contenteditable="true"></td></tr>
-                <tr>
-                    <td contenteditable="true"></td><td contenteditable="true"></td><td>Full Payment</td>
-                    <td class="num">{{ $total > 0 && $paid >= $total ? $peso($paid) : '' }}</td>
-                    <td class="num">{{ $total > 0 && $paid >= $total ? $peso(0) : '' }}</td>
-                </tr>
+                {{-- Each payment at the cashier, with the balance it left; then the blank rows still to be filled in by hand. --}}
+                @foreach ($payments as $payment)
+                    <tr>
+                        <td contenteditable="true">{{ $payment['date'] }}</td><td contenteditable="true">{{ $payment['reference'] }}</td><td>{{ $payment['particulars'] }}</td>
+                        <td class="num">{{ $peso($payment['amount']) }}</td><td class="num">{{ $peso($payment['balance']) }}</td>
+                    </tr>
+                @endforeach
+                @if ($payments === [] || $payments[array_key_last($payments)]['balance'] > 0)
+                    @foreach (array_slice(['Deposit', 'Deposit', 'Full Payment'], min(2, count($payments))) as $particulars)
+                        <tr><td contenteditable="true"></td><td contenteditable="true"></td><td>{{ $particulars }}</td><td contenteditable="true"></td><td contenteditable="true"></td></tr>
+                    @endforeach
+                @endif
             </tbody>
         </table>
         </div>

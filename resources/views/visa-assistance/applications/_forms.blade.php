@@ -19,6 +19,10 @@
         @foreach ($blank as [$label, $icon, $url])
             <a href="{{ $url }}" target="_blank" rel="noopener" class="{{ $button }}"><i data-lucide="{{ $icon }}" class="w-4 h-4"></i> {{ $label }}</a>
         @endforeach
+        {{-- Once money is in, at any step: the client's own agreement with its Payment Details filled from the cashier --}}
+        @if ((float) $application->amount_paid > 0 && $application->printBlockerFor(auth()->user()) === null && ! $application->agreementNeedsFee())
+            <a href="{{ route('visa.applications.agreement', $application) }}" target="_blank" rel="noopener" class="{{ $button }}"><i data-lucide="printer" class="w-4 h-4"></i> Agreement with payments</a>
+        @endif
         {{-- The client's own checklist, printed from the file once its requirements are cleared --}}
         @if ($application->checklist() && $application->isCleared())
             <a href="{{ route('visa.applications.checklist.print', $application) }}" target="_blank" rel="noopener" class="{{ $button }}"><i data-lucide="printer" class="w-4 h-4"></i> Print the {{ $application->checklist()['label'] }} checklist for the client</a>

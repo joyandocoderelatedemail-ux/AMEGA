@@ -799,6 +799,11 @@ class VisaApplicationController extends Controller
             return back()->with('success', count($ticked) === count($tasks) ? 'Every item is ticked: the file can move on.' : 'Saved: '.count($ticked).' of '.count($tasks).' ticked.');
         }
 
+        // The client signs an agreement that states the fee, so the fee is saved first.
+        if ($application->status === 'agreement' && ! $request->has('service_fee') && $application->agreementNeedsFee()) {
+            return back()->with('error', 'Save the fee first, then record that the client signed the agreement.');
+        }
+
         // The drafted forms are uploaded before they can be recorded as drafted.
         if ($isVisit && $application->status === 'drafting' && $request->input('action') === 'drafted' && $application->draftedForms()->isEmpty()) {
             return back()->with('error', 'Upload the drafted forms first, so the file keeps a copy.');
@@ -1382,6 +1387,10 @@ class VisaApplicationController extends Controller
     {
         if ($held = $application->printBlockerFor(Auth::user())) {
             return back()->with('error', $held);
+        }
+
+        if ($application->agreementNeedsFee()) {
+            return back()->with('error', 'Save the fee first: the agreement states what the client pays.');
         }
 
         $application->load('applicants');

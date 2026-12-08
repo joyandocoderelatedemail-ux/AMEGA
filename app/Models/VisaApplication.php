@@ -641,8 +641,8 @@ class VisaApplication extends Model
             'pending' => $this->applicants->isEmpty() ? 'Add at least one applicant to the file.' : null,
             // Step 2: the agreement signed, the fee entered, the admin's approval, and the cashier's payment (partial or full).
             'agreement' => match (true) {
+                $this->agreementNeedsFee() => 'Save the fee first, then print the agreement for the client to sign.',
                 $this->agreement_signed_at === null => 'Record that the client signed the service agreement.',
-                (float) $this->total_amount <= 0 => 'Enter the fee, then send the file to the admin.',
                 $this->approval_status === null => 'Send the file to the admin for approval.',
                 (float) $this->amount_paid <= 0 || ! $this->payments()->exists() => 'Waiting for the cashier to record the payment (a down payment or the full amount). Nothing has been paid yet.',
                 default => null,
@@ -887,6 +887,39 @@ class VisaApplication extends Model
         return in_array($this->service_type, ['e_visa', 'passporting', 'citizenship'], true);
     }
 
+    /**
+     * The agreement's Payment Details: each payment the cashier recorded, oldest first, with its OR or reference and the
+     * balance it left. Money on the file from before payments were kept one by one comes first, without a date.
+     *
+     * @return list<array{date: string, reference: string, particulars: string, amount: float, balance: float}>
+     */
+    public function paymentDetails(): array
+    {
+        $payments = $this->payments()->reorder()->orderBy('received_at')->orderBy('id')->get();
+        $balance = (float) $this->total_amount;
+        $rows = [];
+        $add = function (float $amount, string $date = '', string $reference = '', string $method = '') use (&$rows, &$balance): void {
+            $balance = round(max(0, $balance - $amount), 2);
+            $rows[] = ['date' => $date, 'reference' => $reference, 'particulars' => ($balance > 0 ? 'Deposit' : 'Full Payment').($method !== '' ? " ({$method})" : ''), 'amount' => $amount, 'balance' => $balance];
+        };
+
+        $earlier = round((float) $this->amount_paid - (float) $payments->sum('amount'), 2);
+        if ($earlier > 0) {
+            $add($earlier);
+        }
+        foreach ($payments as $payment) {
+            $add((float) $payment->amount, $payment->received_at?->format('M j, Y') ?? '', (string) $payment->reference, $payment->methodLabel());
+        }
+
+        return $rows;
+    }
+
+    /** E-Visa, Passporting and Citizenship: the agreement states the fee, so it is printed and signed only once one is saved. */
+    public function agreementNeedsFee(): bool
+    {
+        return $this->isFeeFirst() && (float) $this->total_amount <= 0;
+    }
+
     /** The step titles of this file's process, by step number. */
     public function stepTitles(): array
     {
@@ -1005,8 +1038,8 @@ class VisaApplication extends Model
                 ? ['Get the Acknowledgment of Documents signed', 'current-step', 'Go to this step']
                 : ['Collect the documents', 'documents', 'Go to documents'],
             'agreement' => $this->isFeeFirst() ? match (true) {
+                $this->agreementNeedsFee() => ['Save the fee', 'current-step', 'Go to this step'],
                 $this->agreement_signed_at === null => ['Get the agreement signed', 'current-step', 'Go to this step'],
-                (float) $this->total_amount <= 0 => ['Enter the fee', 'current-step', 'Go to this step'],
                 default => ['Send the file to the admin', 'current-step', 'Go to this step'],
             } : ($this->usesSteps() && $this->agreement_signed_at
                 ? ['Collect the down payment', 'fees', 'Go to payment']

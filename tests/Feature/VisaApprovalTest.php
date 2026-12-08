@@ -246,10 +246,20 @@ test('an e-visa file walks its own steps: agreement and fees sent to the admin, 
     $this->actingAs($officer)->get(route('visa.applications.show', $file))->assertOk()->assertSee('Service Agreement &amp; Fees', false)->assertSee('Send to admin');
     expect(VisaApplication::awaitingPayment()->count())->toBe(0);
 
-    // Step 2: nothing is sent before the fee is entered; only an approved file reaches the cashier.
+    // Step 2: the fee comes first. Until it is saved the agreement is neither printed (even by an admin) nor signed.
+    $show = route('visa.applications.show', $file);
+    $html = $this->get($show)->assertSee('Save the fee first. Then print the agreement')->assertSeeInOrder(['Service fee (PHP)', 'Print Booking Agreement', 'Client signed the agreement', 'Send to admin'])->getContent();
+    expect($html)->toMatch('/data-agreement\s+inert/')->and($file->nextStep()['title'])->toBe('Save the fee');
+    $this->from($show)->get(route('visa.applications.agreement', $file))->assertRedirect($show)->assertSessionHas('error');
+    $this->post(route('visa.applications.stage', $file))->assertSessionHas('error');
+    expect($file->fresh()->agreement_signed_at)->toBeNull();
+
+    // Nothing is sent before the fee is entered; only an approved file reaches the cashier.
     $this->actingAs($officer)->post(route('visa.applications.send-to-admin', $file))->assertSessionHas('error');
     $this->actingAs($officer)->post(route('visa.applications.stage', $file), ['service_fee' => 3500, 'visa_fee' => 500])->assertSessionHas('success');
     expect((float) $file->fresh()->total_amount)->toBe(4000.0)->and($file->fresh()->agreement_signed_at)->toBeNull();
+    expect($this->get($show)->getContent())->not->toMatch('/data-agreement\s+inert/');
+    $this->get(route('visa.applications.agreement', $file))->assertOk()->assertSee('4,000.00');
     $this->actingAs($officer)->post(route('visa.applications.stage', $file))->assertSessionHas('success');
     expect($file->fresh()->agreement_signed_at)->not->toBeNull()->and(VisaApplication::awaitingPayment()->count())->toBe(0);
 

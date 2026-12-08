@@ -9,6 +9,7 @@ use App\Support\VisaChecklist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -400,4 +401,33 @@ test('a new Non-Immigrant file goes only to an offered destination; Korea, China
 
     $this->actingAs($officer)->get(route('visa.visit.file'))->assertOk()
         ->assertDontSee('Other country')->assertDontSee('"country":"Korea"', false);
+});
+
+test("the agreement's Payment Details list each payment at the cashier with its date, OR number and balance", function () {
+    $officer = User::factory()->create(['role' => 'visa_assistance']);
+    $file = checklistFile($officer, 'Korea', null, ['service_type' => 'e_visa', 'service_fee' => 5000, 'visa_fee' => 1000, 'total_amount' => 6000, 'amount_paid' => 0, 'status' => 'agreement', 'approval_status' => 'approved']);
+    $print = fn () => preg_replace('/\s+/', ' ', strip_tags(str_replace('<', ' <', Str::betweenFirst($this->actingAs($officer)->get(route('visa.applications.agreement', $file->fresh()))->assertOk()->getContent(), 'Payment Details</h2>', '</table>'))));
+
+    // Not paid yet: the total, and blank rows to fill in by hand.
+    expect($print())->toContain('TOTAL SERVICE FEE PhP 6,000.00 Deposit Deposit Full Payment');
+    $this->get(route('visa.applications.show', $file))->assertDontSee('Agreement with payments');
+
+    $pay = function (float $amount, string $date, string $reference) use ($file) {
+        $file->payments()->create(['amount' => $amount, 'method' => 'cash', 'reference' => $reference, 'received_at' => $date]);
+        $file->update(['amount_paid' => (float) $file->amount_paid + $amount]);
+    };
+    $pay(2000, '2026-12-01 10:00', 'OR-1001');
+    expect($print())->toContain('Dec 1, 2026 OR-1001 Deposit (Cash) PhP 2,000.00 PhP 4,000.00 Deposit Full Payment');
+
+    $pay(1500, '2026-12-03 10:00', 'OR-1002');
+    $pay(2500, '2026-12-05 10:00', 'OR-1003');
+    expect($print())->toContain('Dec 3, 2026 OR-1002 Deposit (Cash) PhP 1,500.00 PhP 2,500.00 Dec 5, 2026 OR-1003 Full Payment (Cash) PhP 2,500.00 PhP 0.00');
+
+    // It can be printed again at a later step, with the payments.
+    $file->update(['status' => 'result']);
+    $this->get(route('visa.applications.show', $file))->assertOk()->assertSee('Agreement with payments');
+
+    // Money on an older file without its own payment rows still shows.
+    $file->payments()->delete();
+    expect($print())->toContain('Full Payment PhP 6,000.00 PhP 0.00');
 });

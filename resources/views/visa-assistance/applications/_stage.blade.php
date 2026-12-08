@@ -129,6 +129,47 @@
             @break
 
         @case ('agreement')
+            {{-- feeChanged: a fee typed and not saved yet. The agreement would print the old one, so it waits for Save fee. --}}
+            <div x-data="{ feeChanged: false }">
+            @php $needsFee = $application->agreementNeedsFee(); @endphp
+            @if ($application->isFeeFirst())
+                {{-- Step 2 in order: the fee saved, the agreement printed and signed, then Send to Admin; approved, the cashier takes the payment. --}}
+                @php
+                    $held = $application->isAwaitingApproval();
+                    $approved = $application->approval_status === \App\Models\VisaApplication::APPROVAL_APPROVED;
+                    $feeLocked = $held || $approved;
+                    // A group is priced per person: the fees typed are for one, the total is for everyone on the file.
+                    $people = $application->feeHeadcount();
+                    $perPerson = $application->isEVisaGroup() ? ' per person' : '';
+                    $serviceRate = round((float) $application->service_fee / $people, 2);
+                    $visaRate = round((float) $application->visa_fee / $people, 2);
+                @endphp
+                {{-- The total follows what is typed; Save fee stores it. --}}
+                <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end" @input="feeChanged = true"
+                      x-data="{ service: {{ Js::from(old('service_fee', $serviceRate)) }}, visa: {{ Js::from(old('visa_fee', $visaRate)) }}, people: {{ $people }}, extra: {{ (float) $application->rush_fee + (float) $application->insurance_fee + (float) $application->etravel_fee }},
+                              get total() { return ((parseFloat(this.service) || 0) + (parseFloat(this.visa) || 0)) * this.people + this.extra; } }">
+                    @csrf
+                    <div>
+                        <label for="ev_service_fee" class="{{ $label }}">Service fee{{ $perPerson }} (PHP) *</label>
+                        <input id="ev_service_fee" type="number" step="0.01" min="0" name="service_fee" required x-model="service" @disabled($feeLocked) value="{{ old('service_fee', $serviceRate) }}" class="{{ $field }}">
+                        @error('service_fee') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="ev_visa_fee" class="{{ $label }}">Visa fee{{ $perPerson }} (PHP)</label>
+                        <input id="ev_visa_fee" type="number" step="0.01" min="0" name="visa_fee" x-model="visa" @disabled($feeLocked) value="{{ old('visa_fee', $visaRate) }}" class="{{ $field }}">
+                    </div>
+                    <div>
+                        <p class="{{ $label }}">Total{{ $perPerson ? ' for '.$people.' '.\Illuminate\Support\Str::plural('person', $people) : '' }}</p>
+                        <p class="h-[38px] flex items-center text-sm font-bold text-dark">{{ $application->currency }}&nbsp;<span x-text="total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })">{{ number_format((float) $application->total_amount, 2) }}</span></p>
+                    </div>
+                    @unless ($feeLocked)
+                        <button type="submit" class="{{ $secondary }}"><i data-lucide="save" class="w-4 h-4"></i> Save fee</button>
+                    @endunless
+                </form>
+                <p class="mt-3 text-[11px] font-semibold text-amber-800" @unless ($needsFee) x-show="feeChanged" x-cloak @endunless>Save the fee first. Then print the agreement and have the client sign it.</p>
+            @endif
+            <div class="{{ $application->isFeeFirst() ? 'mt-4 pt-4 border-t border-gray-100' : '' }} {{ $needsFee ? 'opacity-50' : '' }}" data-agreement
+                 @if ($needsFee) inert @elseif ($application->isFeeFirst()) :inert="feeChanged" :class="feeChanged && 'opacity-50'" @endif>
             <p class="text-xs text-dark/70 mb-3">Print the {{ $application->isFeeFirst() ? 'service agreement' : 'booking agreement' }}, have the client read and sign it, then record it here.{{ $application->isFeeFirst() ? '' : ' The cashier takes the down payment.' }}</p>
             {{-- The booking agreement prints only once the admin approves the draft form. --}}
             @if ($application->printBlockerFor(auth()->user()) === null)
@@ -173,42 +214,8 @@
                 @error('files') <p class="mt-1 text-[11px] text-rose-600">{{ $message }}</p> @enderror
                 @error('files.*') <p class="mt-1 text-[11px] text-rose-600">{{ $message }}</p> @enderror
             </div>
+            </div>
             @if ($application->isFeeFirst())
-                <div class="mt-4 pt-4 border-t border-gray-100">
-                {{-- E-Visa Step 2: the fee, then Send to Admin; approved, the cashier takes the payment --}}
-                @php
-                    $held = $application->isAwaitingApproval();
-                    $approved = $application->approval_status === \App\Models\VisaApplication::APPROVAL_APPROVED;
-                    $feeLocked = $held || $approved;
-                    // A group is priced per person: the fees typed are for one, the total is for everyone on the file.
-                    $people = $application->feeHeadcount();
-                    $perPerson = $application->isEVisaGroup() ? ' per person' : '';
-                    $serviceRate = round((float) $application->service_fee / $people, 2);
-                    $visaRate = round((float) $application->visa_fee / $people, 2);
-                @endphp
-                {{-- The total follows what is typed; Save fee stores it. --}}
-                <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
-                      x-data="{ service: {{ Js::from(old('service_fee', $serviceRate)) }}, visa: {{ Js::from(old('visa_fee', $visaRate)) }}, people: {{ $people }}, extra: {{ (float) $application->rush_fee + (float) $application->insurance_fee + (float) $application->etravel_fee }},
-                              get total() { return ((parseFloat(this.service) || 0) + (parseFloat(this.visa) || 0)) * this.people + this.extra; } }">
-                    @csrf
-                    <div>
-                        <label for="ev_service_fee" class="{{ $label }}">Service fee{{ $perPerson }} (PHP) *</label>
-                        <input id="ev_service_fee" type="number" step="0.01" min="0" name="service_fee" required x-model="service" @disabled($feeLocked) value="{{ old('service_fee', $serviceRate) }}" class="{{ $field }}">
-                        @error('service_fee') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
-                    </div>
-                    <div>
-                        <label for="ev_visa_fee" class="{{ $label }}">Visa fee{{ $perPerson }} (PHP)</label>
-                        <input id="ev_visa_fee" type="number" step="0.01" min="0" name="visa_fee" x-model="visa" @disabled($feeLocked) value="{{ old('visa_fee', $visaRate) }}" class="{{ $field }}">
-                    </div>
-                    <div>
-                        <p class="{{ $label }}">Total{{ $perPerson ? ' for '.$people.' '.\Illuminate\Support\Str::plural('person', $people) : '' }}</p>
-                        <p class="h-[38px] flex items-center text-sm font-bold text-dark">{{ $application->currency }}&nbsp;<span x-text="total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })">{{ number_format((float) $application->total_amount, 2) }}</span></p>
-                    </div>
-                    @unless ($feeLocked)
-                        <button type="submit" class="{{ $secondary }}"><i data-lucide="save" class="w-4 h-4"></i> Save fee</button>
-                    @endunless
-                </form>
-
                 <div class="mt-4 pt-4 border-t border-gray-100">
                     @if ($approved)
                         <p class="text-xs font-semibold text-emerald-700">
@@ -232,8 +239,8 @@
                         @endif
                     @endif
                 </div>
-                </div>
             @endif
+            </div>
             @if ($application->usesSteps() && ! $application->isFeeFirst())
                 <div class="mt-4 pt-4 border-t border-gray-100">
                     <p class="{{ $label }}">Payment</p>
