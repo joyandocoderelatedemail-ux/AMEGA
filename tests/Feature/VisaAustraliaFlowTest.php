@@ -63,7 +63,10 @@ test('the ImmiAccount step needs every item ticked before submission', function 
     $file->forceFill(['status' => 'drafting', 'approval_status' => 'approved'])->save();
 
     $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertOk()
-        ->assertSee('ImmiAccount created')->assertSee('https://online.immi.gov.au/lusc/login');
+        ->assertSee('ImmiAccount created')
+        // The website is a button at the top of the step, once.
+        ->assertSeeInOrder(['Official website for this step', 'href="https://online.immi.gov.au/lusc/login"', 'Create the ImmiAccount', 'ImmiAccount created'], false)
+        ->assertDontSee('Create the ImmiAccount here:');
 
     $this->post(route('visa.applications.stage', $file), ['action' => 'tasks', 'tasks' => ['immi_account']]);
     expect($file->fresh()->stageBlocker())->toContain('Still to tick off');

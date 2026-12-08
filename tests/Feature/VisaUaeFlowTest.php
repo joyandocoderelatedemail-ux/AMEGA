@@ -118,8 +118,15 @@ test('the client pays after the first approval; AMEGA pays the visa fee after a 
     $this->actingAs($admin)->get(route('admin.visa-approvals.index'))->assertOk()->assertSee('Visa fee payment')->assertSee('Pay the visa fee of PHP 6,500.00');
     // It counts on the admin's Visa Approvals badge and bell, as a file waiting for approval does.
     expect(AdminNotifications::for($admin)['visa_approvals'])->toBe(1);
+    // The admin can approve or return it from the file's preview; the agent who asked cannot.
+    $preview = route('visa.applications.show', [$file, 'preview' => 1]);
+    $this->actingAs($agent)->get($preview)->assertOk()->assertDontSee('data-payout-approval', false);
+    $this->actingAs($admin)->get($preview)->assertOk()->assertSee('Visa fee payment: PHP 6,500.00')->assertSee('Approve payment')
+        ->assertSee('action="'.route('admin.visa-approvals.approve', ['payout', $file->id]).'"', false)->assertSee('action="'.route('admin.visa-approvals.reject', ['payout', $file->id]).'"', false);
+
     $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['payout', $file->id]))->assertSessionHasErrors('admin_acknowledged');
     $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['payout', $file->id]), ['admin_acknowledged' => 1])->assertSessionHas('success');
+    $this->get($preview)->assertOk()->assertDontSee('data-payout-approval', false);
     expect(AdminNotifications::for($admin)['visa_approvals'])->toBe(0);
 
     // Approved, it goes to the cashier, not the agent: the agent's Step 4 says so, the cashier lists and counts it.
@@ -155,6 +162,7 @@ test('the visa fee is asked for only once the client has paid in full, and nobod
 
     $file->forceFill(['amount_paid' => 10000])->save();
     $this->actingAs($admin)->post(route('visa.applications.visa-payout.request', $file))->assertSessionHas('success');
+    $this->get(route('visa.applications.show', [$file, 'preview' => 1]))->assertSee('another approver must approve it')->assertDontSee('Approve payment');
     $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['payout', $file->id]), ['admin_acknowledged' => 1])
         ->assertSessionHas('error', fn ($m) => str_contains($m, 'yourself'));
 

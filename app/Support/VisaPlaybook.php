@@ -25,4 +25,22 @@ class VisaPlaybook
     {
         return self::for($country)['notes'][$stage] ?? [];
     }
+
+    /**
+     * The notes that hold a website, to show as buttons: what it is for, its address and its host.
+     *
+     * @return list<array{label: string, url: string, host: string}>
+     */
+    public static function links(?string $country, string $stage): array
+    {
+        return collect(self::notes($country, $stage))
+            ->filter(fn (string $note) => preg_match('#https?://#', $note) === 1)
+            ->map(function (string $note): array {
+                [$label, $url] = preg_split('#(?=https?://)#', $note, 2);
+                $url = preg_split('/\s/', $url)[0];
+
+                return ['label' => preg_replace('/ here$/', '', rtrim(trim($label), ':')), 'url' => $url, 'host' => (string) parse_url($url, PHP_URL_HOST)];
+            })
+            ->values()->all();
+    }
 }

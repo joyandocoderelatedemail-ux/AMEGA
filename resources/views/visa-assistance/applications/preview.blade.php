@@ -88,6 +88,47 @@
             </form>
         @endif
 
+        {{-- The visa fee AMEGA pays out: its own approval, after the file's (the UAE). --}}
+        @if ($application->visa_payout_status === 'requested' && auth()->user()->can('visa_assistance.approve'))
+            @php $ownPayout = $application->visa_payout_requested_by === auth()->id() && ! \App\Support\Approvals::selfApproves(auth()->user(), 'visa_assistance'); @endphp
+            <div class="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 space-y-3" data-payout-approval>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p class="text-sm font-bold text-slate-900">Visa fee payment: {{ $money($application->visa_payout_amount) }}</p>
+                        <p class="text-xs text-slate-600">
+                            {{ $application->visa_duration_days ? $application->visa_duration_days.'-day visa. ' : '' }}The client paid {{ $money($application->amount_paid) }} of {{ $money($application->total_amount) }}.
+                            Asked by {{ $application->payoutRequestedBy?->name ?? 'the agent' }}{{ $application->visa_payout_requested_at ? ' on '.$application->visa_payout_requested_at->format('M j, Y') : '' }}.
+                        </p>
+                    </div>
+                    @unless ($ownPayout)
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" @click="mode = mode === 'payout-approve' ? null : 'payout-approve'" class="px-4 h-9 inline-flex items-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve payment</button>
+                            <button type="button" @click="mode = mode === 'payout-return' ? null : 'payout-return'" class="px-4 h-9 inline-flex items-center rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 text-xs font-bold">Return payment</button>
+                        </div>
+                    @endunless
+                </div>
+                @if ($ownPayout)
+                    <p class="text-xs font-semibold text-amber-800">You asked for this payment yourself, so another approver must approve it.</p>
+                @else
+                    <form x-show="mode === 'payout-approve'" style="display: none" method="POST" action="{{ route('admin.visa-approvals.approve', ['payout', $application->id]) }}" class="flex flex-wrap items-center gap-3 rounded-lg bg-white border border-slate-200 px-4 py-2.5">
+                        @csrf
+                        <label class="flex items-center gap-2 text-xs font-semibold">
+                            <input type="checkbox" name="admin_acknowledged" value="1" class="w-4 h-4 rounded">
+                            I checked the visa fee amount and that the client has paid; AMEGA may pay it.
+                        </label>
+                        <button type="submit" class="px-4 h-9 inline-flex items-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve payment</button>
+                    </form>
+                    <form x-show="mode === 'payout-return'" style="display: none" method="POST" action="{{ route('admin.visa-approvals.reject', ['payout', $application->id]) }}" class="flex flex-wrap items-center gap-3 rounded-lg bg-white border border-slate-200 px-4 py-2.5">
+                        @csrf
+                        <label for="payout-note" class="sr-only">Why the payment is not approved</label>
+                        <input id="payout-note" type="text" name="review_note" required maxlength="2000" placeholder="Why is the payment not approved?"
+                               class="flex-1 min-w-[16rem] px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-xs placeholder:text-slate-400">
+                        <button type="submit" class="px-4 h-9 inline-flex items-center rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 text-xs font-bold">Return to the agent</button>
+                    </form>
+                @endif
+            </div>
+        @endif
+
         @if ($errors->any())
             <p class="text-xs font-semibold text-rose-600">{{ $errors->first() }}</p>
         @endif

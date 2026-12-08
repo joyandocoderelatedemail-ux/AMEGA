@@ -33,6 +33,22 @@
         @endif
     </div>
 
+    {{-- The official websites of this step (from the destination's playbook), first and as buttons: the agent works in them. --}}
+    @if ($application->usesSteps() && ! $application->isFeeFirst() && ! $isFinal && ($siteLinks = \App\Support\VisaPlaybook::links($application->flowKey(), $status)))
+        <div class="mb-4 rounded-xl bg-primary/5 border border-primary/20 p-4" data-official-sites>
+            <p class="text-sm font-bold text-dark mb-3">Official {{ count($siteLinks) === 1 ? 'website' : 'websites' }} for this step</p>
+            <div class="flex flex-wrap gap-3">
+                @foreach ($siteLinks as $site)
+                    <a href="{{ $site['url'] }}" target="_blank" rel="noopener noreferrer"
+                       class="inline-flex items-center gap-3 px-4 py-3 bg-primary text-white rounded-xl hover:bg-primary-light transition-all">
+                        <i data-lucide="external-link" class="w-4 h-4 shrink-0"></i>
+                        <span><span class="block text-sm font-bold">{{ $site['label'] }}</span><span class="block text-xs text-white/80">{{ $site['host'] }}</span></span>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     @switch ($status)
         @case ('pending')
             @if ($application->usesSteps())
@@ -615,7 +631,8 @@
 
     @if ($application->usesSteps() && ! $application->isFeeFirst())
         @php
-            $playbookNotes = \App\Support\VisaPlaybook::notes($application->flowKey(), $status);
+            // The notes with a website are the buttons at the top of the step.
+            $playbookNotes = array_filter(\App\Support\VisaPlaybook::notes($application->flowKey(), $status), fn ($note) => ! preg_match('#https?://#', $note) || $isFinal);
         @endphp
         @foreach ($playbookNotes as $note)
             <p class="mt-3 text-[11px] text-dark/60 flex items-start gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i><span>{{ $note }}</span></p>
