@@ -27,7 +27,7 @@
                             <div class="min-w-0">
                                 <p class="text-xs font-bold text-dark truncate">{{ $document->original_name ?: basename($document->file_path) }}</p>
                                 <p class="text-[10px] text-dark/45">
-                                    {{ str_replace('_', ' ', $document->document_type) }}@if ($document->remarks): {{ $document->remarks }}@endif
+                                    {{ $application->isEVisa() && $document->remarks ? $document->remarks : str_replace('_', ' ', $document->document_type).($document->remarks ? ': '.$document->remarks : '') }}
                                     @if($document->applicant)
                                         <span class="text-dark/30">&middot;</span> {{ $document->applicant->full_name }}
                                     @endif
@@ -53,6 +53,15 @@
             <form method="POST" action="{{ route('visa.documents.store', $application) }}" enctype="multipart/form-data" x-data="{ type: {{ Js::from($documentTypes[0] ?? '') }} }">
                 @csrf
                 <div class="grid grid-cols-1 gap-3 {{ $choosesApplicant ? 'sm:grid-cols-4' : 'sm:grid-cols-3' }}">
+                    {{-- An E-Visa has no list: the agent types what the document is. --}}
+                    @if ($application->isEVisa())
+                    <div>
+                        <label for="document_name" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Document *</label>
+                        <input id="document_name" type="text" name="document_name" required maxlength="255" value="{{ old('document_name') }}" placeholder="Type the document, e.g. Passport"
+                               class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-dark text-xs focus:outline-none focus:ring-2 focus:ring-primary">
+                        @error('document_name') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                    </div>
+                    @else
                     <div>
                         <label for="document_type" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Document Type</label>
                         <select id="document_type" name="document_type" x-model="type"
@@ -62,7 +71,8 @@
                             @endforeach
                         </select>
                     </div>
-                    @if ($perFile)
+                    @endif
+                    @if ($perFile && ! $application->isEVisa())
                     <div x-show="type === 'other'" x-cloak>
                         <label for="doc_remarks" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Remarks</label>
                         <input id="doc_remarks" type="text" name="remarks" maxlength="255" placeholder="What is this document?" :disabled="type !== 'other'"

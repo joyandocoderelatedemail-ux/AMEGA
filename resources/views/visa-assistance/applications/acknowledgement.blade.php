@@ -6,7 +6,8 @@
      */
     $documentName = fn (string $type) => ucwords(str_replace('_', ' ', $type));
     // An "other" document says what it is.
-    $documentLabel = fn ($document) => $documentName($document->document_type).($document->document_type === 'other' && filled($document->remarks) ? ' ('.$document->remarks.')' : '');
+    // An E-Visa document is named by the agent.
+    $documentLabel = fn ($document) => $application->isEVisa() && filled($document->remarks) ? $document->remarks : $documentName($document->document_type).($document->document_type === 'other' && filled($document->remarks) ? ' ('.$document->remarks.')' : '');
     $byApplicant = $application->documents->groupBy(fn ($document) => $document->visa_applicant_id ?? 0);
 @endphp
 <!DOCTYPE html>

@@ -303,23 +303,31 @@ test('an e-visa file at Step 3 hides applicants and file details, and shows fees
         ->assertDontSee('File Details')->assertDontSee('id="applicants"', false)->assertDontSee('id="fees"', false);
 });
 
-test('an e-visa document has no applicant: an "other" document takes remarks', function () {
+test('an e-visa document has no applicant and no list: the agent types what it is', function () {
     Storage::fake(DocumentStorage::diskName());
     $agent = visaAgent();
     $file = VisaApplication::create(['reference' => 'VSA-EV7', 'client_name' => 'Evisa Docs', 'service_type' => 'e_visa', 'status' => 'requirements', 'created_by' => $agent->id, 'destination_country' => 'Japan', 'total_amount' => 1000, 'amount_paid' => 100]);
 
     $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertOk()
-        ->assertDontSee('name="visa_applicant_id"', false)->assertSee('name="remarks"', false);
+        ->assertDontSee('name="visa_applicant_id"', false)->assertSee('name="document_name"', false)->assertDontSee('<select id="document_type"', false)->assertSee('No passport copy yet');
 
+    $this->post(route('visa.documents.store', $file), ['document_name' => ' ', 'file' => UploadedFile::fake()->image('x.jpg')])->assertSessionHasErrors('document_name');
     $this->actingAs($agent)->post(route('visa.documents.store', $file), [
-        'document_type' => 'other', 'remarks' => 'Hotel booking', 'file' => UploadedFile::fake()->create('hotel.pdf', 20, 'application/pdf'),
+        'document_name' => 'Hotel booking', 'file' => UploadedFile::fake()->create('hotel.pdf', 20, 'application/pdf'),
     ])->assertSessionHas('success');
 
     // No fixed list: nothing is "missing", whatever the agent filed.
     expect($file->fresh()->missingDocuments())->toBe([])->and($file->fresh()->stageBlocker())->not->toContain('Still missing');
     expect($file->documents()->first()->remarks)->toBe('Hotel booking');
     $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertSee('Hotel booking');
-    $this->actingAs($agent)->get(route('visa.applications.acknowledgement', $file))->assertOk()->assertSee('Other (Hotel booking)');
+    $this->actingAs($agent)->get(route('visa.applications.acknowledgement', $file))->assertOk()->assertSee('Hotel booking')->assertDontSee('Other (');
+
+    // A passport photo is not the passport copy; the copy clears the reminder and keeps the name typed.
+    $this->post(route('visa.documents.store', $file), ['document_name' => 'Passport photo', 'file' => UploadedFile::fake()->image('photo.jpg')]);
+    expect($file->fresh()->missingPassportCopies())->toBe(['Evisa Docs']);
+    $this->post(route('visa.documents.store', $file), ['document_name' => 'Passport photocopy (bio page)', 'file' => UploadedFile::fake()->image('bio.jpg')]);
+    expect($file->fresh()->missingPassportCopies())->toBe([]);
+    $this->get(route('visa.applications.show', $file))->assertSee('Passport photocopy (bio page)')->assertDontSee('No passport copy yet');
 });
 
 test('an e-visa file has an Encoding on the Site step before the results: a reference or an uploaded copy', function () {

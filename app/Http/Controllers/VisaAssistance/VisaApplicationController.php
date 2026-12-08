@@ -1697,6 +1697,13 @@ class VisaApplicationController extends Controller
             return $locked;
         }
 
+        // An E-Visa has no list of documents: the agent types what each one is.
+        $typed = $application->isEVisa() && $request->has('document_name');
+        if ($typed) {
+            $name = trim((string) $request->validate(['document_name' => ['required', 'string', 'max:255']], ['document_name.required' => 'Type what the document is.'])['document_name']);
+            $request->merge(['document_type' => VisaApplicationDocument::typeForName($name), 'remarks' => $name]);
+        }
+
         $validated = $request->validate([
             'document_type' => ['required', 'in:'.implode(',', VisaApplicationDocument::DOCUMENT_TYPES)],
             'visa_applicant_id' => ['nullable', 'integer'],
@@ -1725,8 +1732,8 @@ class VisaApplicationController extends Controller
             $application->documents()->create([
                 'visa_applicant_id' => $applicantId,
                 'document_type' => $validated['document_type'],
-                // An "other" document says what it is.
-                'remarks' => $validated['document_type'] === 'other' ? ($validated['remarks'] ?? null) : null,
+                // An "other" document, or one named by hand, says what it is.
+                'remarks' => $typed || $validated['document_type'] === 'other' ? ($validated['remarks'] ?? null) : null,
                 'file_path' => $file->store($folder, DocumentStorage::diskName()),
                 'original_name' => $file->getClientOriginalName(),
                 'file_size' => $file->getSize(),

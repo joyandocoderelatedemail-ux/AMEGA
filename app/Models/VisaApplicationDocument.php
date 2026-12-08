@@ -34,6 +34,15 @@ class VisaApplicationDocument extends Model
 
     public const STATUSES = ['uploaded', 'pending', 'missing'];
 
+    /**
+     * The kind an E-Visa document is kept under, from the name the agent typed: a passport copy counts for the
+     * passport reminder (a passport photo is not one), anything else is "other".
+     */
+    public static function typeForName(string $name): string
+    {
+        return preg_match('/passport/i', $name) && ! preg_match('/photo(?!cop)|picture/i', $name) ? 'passport_scan' : 'other';
+    }
+
     protected $fillable = [
         'visa_application_id',
         'visa_applicant_id',

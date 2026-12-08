@@ -81,7 +81,7 @@
             @break
 
         @case ('requirements')
-            <p class="text-xs text-dark/70 mb-3">{!! $application->isFeeFirst() ? 'There is no fixed list: file the documents this client needs in the <strong>Document Checklist</strong> above.' : ($application->usesSteps() ? 'There is no fixed list: file the documents this client hands in in the <strong>Document Checklist</strong> above.' :'Collect and file these documents in the <strong>Document Checklist</strong> below.') !!}</p>
+            <p class="text-xs text-dark/70 mb-3">{!! $application->isEVisa() ? 'There is no list: type the name of each document this client hands in and upload it in the <strong>Document Checklist</strong> above.' : ($application->isFeeFirst() ? 'There is no fixed list: file the documents this client needs in the <strong>Document Checklist</strong> above.' : ($application->usesSteps() ? 'There is no fixed list: file the documents this client hands in in the <strong>Document Checklist</strong> above.' :'Collect and file these documents in the <strong>Document Checklist</strong> below.')) !!}</p>
             <ul class="space-y-1.5">
                 @foreach ($application->requiredDocuments() as $required)
                     @foreach ($required['per_applicant'] ? $application->applicants : [null] as $applicant)
@@ -101,7 +101,7 @@
             @if ($noPassport = $application->missingPassportCopies())
                 <div class="mb-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-[11px] text-amber-900">
                     <p><b>No passport copy yet:</b> {{ implode(', ', $noPassport) }}.</p>
-                    <p class="mt-1">A reminder only: the file can still move on.{{ $application->isGroupPackage() ? ' File each one as Passport Scan and choose the applicant.' : '' }}</p>
+                    <p class="mt-1">A reminder only: the file can still move on.{{ $application->isGroupPackage() ? ' Name it Passport and choose the applicant.' : '' }}</p>
                 </div>
             @endif
             {{-- A flow that tracks where the documents stand (the UAE): Pending, Complete, On Hold, For Verification. --}}
