@@ -68,6 +68,9 @@
     .grid > div.wide { grid-column: span 3; }
     .section { break-inside: avoid; page-break-inside: avoid; margin-top: -1px; }
     .label { font-size: 9pt; }
+    /* These forms run over several pages: each page keeps a margin at its top and bottom, so nothing starts at the paper's edge. */
+    @page { margin: 10mm 0; }
+    @media print { .sheet { min-height: 0; padding-top: 0; padding-bottom: 0; } }
 </style>
 
 <div class="sheet">

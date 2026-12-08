@@ -41,6 +41,35 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            {{-- Step 1 prints the draft forms beside each applicant; from Step 2 on, the filled ones print from here (several people: a menu). --}}
+            @php
+                $filledForms = $application->service_type === 'visit_visa' && $application->status !== 'pending'
+                    && \App\Support\VisaWorksheets::forFile($application) && $application->printBlockerFor(auth()->user()) === null
+                        ? $application->applicants->filter(fn ($applicant) => filled($applicant->form_details))->values() : collect();
+            @endphp
+            @if ($filledForms->count() === 1)
+            <a href="{{ route('visa.worksheets.print', [$application, $filledForms->first()]) }}" target="_blank" rel="noopener"
+               class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300 transition-all">
+                <i data-lucide="printer" class="w-4 h-4"></i>
+                <span>Print filled draft form</span>
+            </a>
+            @elseif ($filledForms->isNotEmpty())
+            <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+                <button type="button" @click="open = ! open" :aria-expanded="open"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300 transition-all">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Print filled draft forms ({{ $filledForms->count() }})</span>
+                    <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                </button>
+                <div x-show="open" x-cloak class="absolute right-0 top-full z-30 mt-1 w-64 max-h-72 overflow-y-auto rounded-xl bg-white border border-gray-200 shadow-lg">
+                    @foreach ($filledForms as $applicant)
+                        <a href="{{ route('visa.worksheets.print', [$application, $applicant]) }}" target="_blank" rel="noopener"
+                           class="block px-4 py-3 text-xs font-bold text-dark hover:bg-gray-50">{{ $applicant->full_name }}</a>
+                    @endforeach
+                </div>
+            </div>
+            @endif
+
             {{-- An E-Visa has no Forms row: its blank consent form, its notice to the client and, once money is in, its agreement with the payments are here. --}}
             @if ($application->isEVisa())
             <a href="{{ route('visa.consent-blank') }}" target="_blank" rel="noopener"

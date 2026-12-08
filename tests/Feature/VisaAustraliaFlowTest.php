@@ -73,3 +73,35 @@ test('the ImmiAccount step needs every item ticked before submission', function 
     $this->post(route('visa.applications.advance', $file))->assertSessionHas('success');
     expect($file->fresh()->status)->toBe('lodged');
 });
+
+test('the filled draft form prints from every step after Step 1, once the admin approved the file', function () {
+    $agent = User::factory()->create(['role' => 'visa_assistance']);
+    $file = VisaApplication::create(['reference' => 'VSA-DF1', 'client_name' => 'Jane Tan', 'service_type' => 'visit_visa', 'destination_country' => 'Australia', 'purpose' => 'tourist',
+        'status' => 'agreement', 'approval_status' => 'approved', 'created_by' => $agent->id, 'total_amount' => 1000]);
+    $add = fn (string $first, ?array $answers, int $number) => $file->applicants()->create(['first_name' => $first, 'last_name' => 'Tan', 'applicant_number' => $number, 'is_primary' => $number === 1, 'form_details' => $answers]);
+    $jane = $add('Jane', ['significant_dates' => 'Wedding on 12 March'], 1);
+    $ben = $add('Ben', null, 2);
+    $show = fn () => $this->actingAs($agent)->get(route('visa.applications.show', $file->fresh()))->assertOk();
+    $url = fn ($applicant) => 'href="'.route('visa.worksheets.print', [$file, $applicant]).'"';
+
+    foreach (['agreement', 'requirements', 'drafting', 'lodged', 'result', 'released'] as $status) {
+        $file->update(['status' => $status]);
+        // Only what is filled in: not the applicant with no answers yet.
+        $page = $show()->assertSee('Print filled draft form')->assertSee($url($jane), false);
+        // (A released file also lists its applicants, each with their own print link.)
+        if ($status !== 'released') {
+            $page->assertDontSee($url($ben), false);
+        }
+    }
+    $this->get(route('visa.worksheets.print', [$file, $jane]))->assertOk()->assertSee('Wedding on 12 March');
+
+    // Several people: a menu with each one's form.
+    $ben->update(['form_details' => ['significant_dates' => 'None']]);
+    $show()->assertSee('Print filled draft forms (2)')->assertSee($url($jane), false)->assertSee($url($ben), false);
+
+    // Held by the admin, or a destination with no draft form: no button.
+    $file->update(['status' => 'agreement', 'approval_status' => 'pending']);
+    $show()->assertDontSee('Print filled draft form');
+    $file->update(['approval_status' => 'approved', 'destination_country' => 'Japan']);
+    $show()->assertDontSee('Print filled draft form');
+});
