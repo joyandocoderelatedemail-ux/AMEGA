@@ -155,7 +155,7 @@
                 @if (! empty($variant['form']))
                     <div class="fees">APPLICATION FORM: {{ $variant['form']['name'] }}<br>Official link: {{ $variant['form']['url'] }}</div>
                 @endif
-                <div class="office"><strong>VISIT OUR OFFICE AT:</strong><br>AMEGA TRAVEL AND TOURS SERVICES OFFICE<br>G/F HOTEL SALEH PLARIDEL ST., MALABANIAS ROAD, COR., ANGELES CITY, PAMPANGA</div>
+                <div class="office"><strong>VISIT OUR OFFICE AT:</strong><br>AMEGA TRAVEL AND TOURS SERVICES OFFICE<br>UNIT 1, ASTROFIELD BUILDING, BALIBAGO, ANGELES CITY 2009, PAMPANGA</div>
             </div>
             <div class="contact">
                 <strong>VISA ASSISTANCE</strong>

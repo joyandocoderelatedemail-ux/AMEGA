@@ -41,6 +41,27 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            {{-- An E-Visa has no Forms row: its blank consent form, its notice to the client and, once money is in, its agreement with the payments are here. --}}
+            @if ($application->isEVisa())
+            <a href="{{ route('visa.consent-blank') }}" target="_blank" rel="noopener"
+               class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300 transition-all">
+                <i data-lucide="shield-check" class="w-4 h-4"></i>
+                <span>Consent Form</span>
+            </a>
+            <button type="button" onclick="window.dispatchEvent(new CustomEvent('open-notice', { detail: 'visa-{{ $application->id }}' }))"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300 transition-all">
+                <i data-lucide="megaphone" class="w-4 h-4"></i>
+                <span>Notice</span>
+            </button>
+            @endif
+            @if ($application->isEVisa() && (float) $application->amount_paid > 0 && $application->printBlockerFor(auth()->user()) === null && ! $application->agreementNeedsFee())
+            <a href="{{ route('visa.applications.agreement', $application) }}" target="_blank" rel="noopener"
+               class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300 transition-all">
+                <i data-lucide="printer" class="w-4 h-4"></i>
+                <span>Agreement with payments</span>
+            </a>
+            @endif
+
             @unless ($application->isReleasedLocked())
             <a href="{{ route('visa.applications.edit', $application) }}"
                class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-dark/70 font-bold text-xs rounded-xl hover:border-gray-300 transition-all">
@@ -81,19 +102,31 @@
             </form>
             @endif
         </div>
+
+        {{-- The notice opens under the buttons, across the page; closed, it takes no room. --}}
+        @if ($application->isEVisa())
+            @include('visa-assistance.applications._notice', ['application' => $application, 'showButton' => false])
+        @endif
     </div>
 
-    {{-- The banner says what is next; the step panel's own button below does the advancing. --}}
+    {{-- The banner says what is next; the step panel's own button below does the advancing. An E-Visa goes straight to its
+         steps: no banner, Forms row or owner card (only an admin sees the owner, to reassign the file). --}}
+    @unless ($application->isEVisa())
     @include('visa-assistance._next-step', ['step' => $application->nextStep()])
     <div class="mb-6"></div>
+    @endunless
 
     @include('visa-assistance.partials._approval-banner', ['file' => $application])
 
     @include('visa-assistance.applications._lock', ['application' => $application])
 
+    @unless ($application->isEVisa())
     @include('visa-assistance.applications._forms', ['application' => $application])
+    @endunless
 
+    @if (! $application->isEVisa() || auth()->user()?->isAdmin())
     <x-file-owner :file="$application" type="visa" class="mb-6" />
+    @endif
 
     <!-- Pipeline -->
     <div class="rounded-2xl bg-white border border-gray-200 shadow-card p-6 mb-6">

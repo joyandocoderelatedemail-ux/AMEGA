@@ -107,7 +107,7 @@
         <h2>The parties</h2>
         <p>
             <strong>Amega Travel and Tours Services</strong>, a sole proprietorship, duly registered under Philippine laws, with business address at
-            G/F Horizon Frontier Hotel, Malabanias Road, corner Plaridel Street, Angeles City 2009, Pampanga, is engaged in the business of
+            Unit 1, Astrofield Building, Balibago, Angeles City 2009, Pampanga, is engaged in the business of
             providing travel and tour services, including but not limited to visa application assistance (tourist, permanent, resident, retirement,
             partner, spouse), shall heretofore referred to as the &ldquo;<strong>FIRST PARTY</strong>&rdquo;.
         </p>

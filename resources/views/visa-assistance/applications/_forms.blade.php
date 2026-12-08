@@ -28,18 +28,6 @@
             <a href="{{ route('visa.applications.checklist.print', $application) }}" target="_blank" rel="noopener" class="{{ $button }}"><i data-lucide="printer" class="w-4 h-4"></i> Print the {{ $application->checklist()['label'] }} checklist for the client</a>
         @endif
         {{-- Notice, last: the template for where the file stands, edited and emailed to the client --}}
-        @php $visaNotice = \App\Support\VisaNotice::for($application, auth()->user()->name); @endphp
-        @include('partials._notify-client', [
-            'noticeFor' => 'visa-'.$application->id,
-            'toName' => $application->client_name,
-            'email' => $application->client_email,
-            'canEmail' => \App\Services\ClientNotifier::canReceive($application->client_email),
-            'meta' => $application->reference.' · '.$application->status_label,
-            'template' => ['label' => $visaNotice['label'], 'body' => $visaNotice['body']],
-            'emptyMessage' => '',
-            'subject' => $visaNotice['subject'],
-            'action' => route('visa.applications.notify', $application),
-            'noEmailText' => 'No client email on the file',
-        ])
+        @include('visa-assistance.applications._notice', ['application' => $application])
     </div>
 </div>

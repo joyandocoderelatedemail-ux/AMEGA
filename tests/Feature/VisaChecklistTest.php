@@ -242,7 +242,7 @@ test('the service agreement prints filled from the file and the client profile',
     $this->actingAs($officer)->get(route('visa.applications.show', $file))->assertSee(route('visa.applications.agreement', $file), false);
 
     $this->actingAs($officer)->get(route('visa.applications.agreement', $file))->assertOk()
-        ->assertSee('Service Engagement Agreement')
+        ->assertSee('Service Engagement Agreement')->assertSee('Unit 1, Astrofield Building, Balibago', false)->assertDontSee('Horizon Frontier')
         ->assertSee('JANE TAN')->assertSee('FILIPINO')->assertSee('CLARKHILLS HAUS D, ANGELES CITY, PAMPANGA')
         ->assertSee('TOURIST VISA')->assertSee('KOREA')
         ->assertSee('FIVE THOUSAND SIX HUNDRED PESOS')->assertSee('PhP 5,600.00')

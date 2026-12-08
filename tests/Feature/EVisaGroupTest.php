@@ -130,3 +130,22 @@ test('a new file copied from a group keeps its people', function () {
 
     expect(VisaApplication::latest('id')->first()->applicants()->count())->toBe(4);
 });
+
+test('an E-Visa goes straight to its steps: no next-step banner, Forms row or owner card, on any step', function (string $status) {
+    $file = groupEVisa($this->officer);
+    $file->forceFill(['status' => $status])->save();
+
+    $this->get(route('visa.applications.show', $file))->assertOk()
+        ->assertDontSee('Next step')->assertDontSee('data-filled-forms', false)->assertDontSee('only the owner and admins can see this file');
+    // The consent form and the notice to the client are buttons beside Edit, each once.
+    $html = $this->get(route('visa.applications.show', $file))->assertSee('href="'.route('visa.consent-blank').'"', false)->assertSee(route('visa.applications.notify', $file), false)->getContent();
+    expect(substr_count($html, '<span>Notice</span>'))->toBe(1)->and(substr_count($html, 'notice_for'))->toBe(1);
+    // An admin still sees the owner, to reassign the file.
+    $this->actingAs($this->admin)->get(route('visa.applications.show', $file))->assertOk()
+        ->assertDontSee('Next step')->assertDontSee('data-filled-forms', false)->assertSee('Reassign');
+
+    // The other services keep all three.
+    $file->forceFill(['service_type' => 'passporting', 'status' => 'agreement'])->save();
+    $this->actingAs($this->officer)->get(route('visa.applications.show', $file))->assertOk()
+        ->assertSee('Next step')->assertSee('data-filled-forms', false)->assertSee('only the owner and admins can see this file');
+})->with(['agreement', 'requirements', 'drafting', 'result', 'released']);
