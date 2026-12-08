@@ -167,7 +167,7 @@ return [
 
     // USA: the office's US B1/B2 and B1 Domestic Employee checklists (December 2026), run the UAE way (the user's
     // model flow): admin approval, payment and agreement, documents, the DS-160 and appointment account, then the
-    // visa fee AMEGA pays (agent asks, admin approves, cashier pays) before the biometrics and interview.
+    // visa fee AMEGA pays (agent asks, admin approves, agent pays) before the biometrics and interview.
     'USA' => [
         'stages' => ['pending', 'agreement', 'requirements', 'drafting', 'lodged', 'result'],
         'steps' => [

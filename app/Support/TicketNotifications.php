@@ -59,8 +59,7 @@ class TicketNotifications
         return [
             'ticketing' => TicketBooking::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),
             'immigration' => self::immigrationAwaitingPayment(),
-            'visa' => VisaApplication::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count()
-                + VisaApplication::withoutGlobalScope(OwnFilesScope::class)->awaitingPayout()->count(),
+            'visa' => VisaApplication::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),
             'srrv' => SrrvApplication::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count()
                 + SrrvRenewal::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),
             'local_tours' => LocalTourBooking::withoutGlobalScope(OwnFilesScope::class)->awaitingPayment()->count(),

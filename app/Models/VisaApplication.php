@@ -717,7 +717,7 @@ class VisaApplication extends Model
                 // AMEGA pays the visa fee out (after its own admin approval) before submitting.
                 $this->flowRule('pays_visa_fee') && $this->visa_paid_out_at === null => match ($this->visa_payout_status) {
                     'requested' => 'The visa fee payment is waiting for admin approval.',
-                    'approved' => 'The visa fee payment is approved: waiting for the cashier to pay it and record the receipt.',
+                    'approved' => 'The visa fee payment is approved: pay it, then record it with the receipt.',
                     default => 'Request the visa fee payment from the admin, then pay it and record it.',
                 },
                 $this->lodged_at === null => 'Enter the date the application was submitted.',
@@ -848,12 +848,6 @@ class VisaApplication extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(VisaPayment::class)->oldest('received_at')->oldest('id');
-    }
-
-    /** A visa fee AMEGA pays out (the UAE) that an admin approved and the cashier has not paid yet: the cashier's list. */
-    public function scopeAwaitingPayout(Builder $query): void
-    {
-        $query->where('visa_payout_status', 'approved')->whereNull('visa_paid_out_at')->where('status', '!=', 'cancelled');
     }
 
     /** Approved (or from before approvals) and not cancelled, with money still to collect: the cashier's list. */

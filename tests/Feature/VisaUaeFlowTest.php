@@ -111,8 +111,8 @@ test('the client pays after the first approval; AMEGA pays the visa fee after a 
     $this->actingAs($agent)->post(route('visa.applications.visa-payout.request', $file))->assertSessionHas('success');
     expect($file->fresh())->visa_payout_status->toBe('requested')->and((float) $file->fresh()->visa_payout_amount)->toBe(6500.0);
     $cashier = User::factory()->create(['role' => 'cashier']);
-    $payout = fn (array $form) => $this->actingAs($cashier)->post(route('cashier.visa.payout', $file->id), $form);
-    // Not approved yet: the cashier cannot pay it.
+    $payout = fn (array $form) => $this->actingAs($agent)->post(route('visa.applications.visa-payout.record', $file), $form);
+    // Not approved yet: the agent cannot record it.
     $payout(['visa_paid_out_at' => today()->toDateString(), 'visa_payout_reference' => 'X'])->assertSessionHas('error');
 
     $this->actingAs($admin)->get(route('admin.visa-approvals.index'))->assertOk()->assertSee('Visa fee payment')->assertSee('Pay the visa fee of PHP 6,500.00');
@@ -129,23 +129,23 @@ test('the client pays after the first approval; AMEGA pays the visa fee after a 
     $this->get($preview)->assertOk()->assertDontSee('data-payout-approval', false);
     expect(AdminNotifications::for($admin)['visa_approvals'])->toBe(0);
 
-    // Approved, it goes to the cashier, not the agent: the agent's Step 4 says so, the cashier lists and counts it.
-    $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertSee('Approved: with the cashier')->assertDontSee('Record visa fee payment');
-    $this->actingAs($cashier)->get(route('cashier.visa.index'))->assertOk()->assertSee('Visa fees to pay out')->assertSee($file->reference)->assertSee('PHP 6,500.00');
-    expect(TicketNotifications::waitingForCashier()['visa'])->toBe(1);
+    // Approved, the agent pays it and records it on the file; the cashier has no part in it.
+    $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertSee('Approved: pay it and record it')->assertSee('Record visa fee payment');
+    $this->actingAs($cashier)->get(route('cashier.visa.index'))->assertOk()->assertDontSee('Visa fees to pay out');
+    $this->get(route('cashier.visa.show', $file->id))->assertOk()->assertDontSee('Visa fee payout')->assertDontSee('Record visa fee payment');
+    $this->post(route('visa.applications.visa-payout.record', $file), ['visa_payout_reference' => 'X']);
+    expect(TicketNotifications::waitingForCashier()['visa'])->toBe(0)->and($file->fresh()->visa_paid_out_at)->toBeNull();
 
-    // The cashier pays it and files the receipt, with the acknowledgement; then the submission is recorded.
-    $this->actingAs($cashier)->get(route('cashier.visa.show', $file->id))->assertOk()->assertSee('Visa fee payout')->assertSee('Record visa fee payment');
-    $payout(['visa_paid_out_at' => today()->toDateString(), 'visa_payout_reference' => 'UAE-778', 'cashier_acknowledged' => 1])->assertSessionHasErrors('receipt');
+    // The receipt and the acknowledgement are needed; then the submission is recorded.
+    $payout(['visa_paid_out_at' => today()->toDateString(), 'visa_payout_reference' => 'UAE-778', 'payout_acknowledged' => 1])->assertSessionHasErrors('receipt');
     $payout(['visa_paid_out_at' => today()->toDateString(), 'visa_payout_reference' => 'UAE-778', 'receipt' => UploadedFile::fake()->create('receipt.pdf', 80, 'application/pdf')])
-        ->assertSessionHasErrors('cashier_acknowledged');
+        ->assertSessionHasErrors('payout_acknowledged');
     $payout([
-        'visa_paid_out_at' => today()->toDateString(), 'visa_payout_reference' => 'UAE-778', 'cashier_acknowledged' => 1,
+        'visa_paid_out_at' => today()->toDateString(), 'visa_payout_reference' => 'UAE-778', 'payout_acknowledged' => 1,
         'receipt' => UploadedFile::fake()->create('receipt.pdf', 80, 'application/pdf'),
     ])->assertSessionHas('success');
-    expect($file->fresh()->documents()->where('document_type', 'visa_fee_receipt')->count())->toBe(1)
-        ->and(TicketNotifications::waitingForCashier()['visa'])->toBe(0);
-    $this->actingAs($cashier)->get(route('cashier.visa.index'))->assertDontSee('Visa fees to pay out');
+    expect($file->fresh()->documents()->where('document_type', 'visa_fee_receipt')->count())->toBe(1)->and($file->fresh()->visa_payout_reference)->toBe('UAE-778');
+    $payout(['visa_payout_reference' => 'AGAIN'])->assertSessionHas('error', fn ($m) => str_contains($m, 'already recorded'));
 
     $this->actingAs($agent)->post(route('visa.applications.stage', $file), ['lodged_at' => today()->toDateString()])->assertSessionHas('success');
     $this->actingAs($agent)->post(route('visa.applications.advance', $file))->assertSessionHas('success');

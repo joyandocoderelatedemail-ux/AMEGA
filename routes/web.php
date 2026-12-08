@@ -347,6 +347,8 @@ Route::middleware(['auth', 'visa'])->prefix('visa-assistance')->name('visa.')->g
     Route::post('/applications/{application}/documents', [VisaApplicationController::class, 'storeDocument'])->name('documents.store');
     // The visa fee AMEGA pays (a flow with VisaFlow 'pays_visa_fee'): asked for, approved by an admin, then recorded.
     Route::post('/applications/{application}/visa-payout', [VisaApplicationController::class, 'requestPayout'])->name('applications.visa-payout.request');
+    // Approved: the agent pays the visa fee and records it with the receipt.
+    Route::post('/applications/{application}/visa-payout/paid', [VisaApplicationController::class, 'recordPayout'])->middleware('throttle:30,1')->name('applications.visa-payout.record');
     Route::get('/documents/{document}/download', [VisaApplicationController::class, 'downloadDocument'])->name('documents.download');
     Route::delete('/documents/{document}', [VisaApplicationController::class, 'destroyDocument'])->name('documents.destroy');
 });
@@ -738,7 +740,6 @@ Route::middleware(['auth', 'cashier'])->prefix('cashier')->name('cashier.')->gro
     Route::get('/visa/{file}', [CashierController::class, 'visaShow'])->whereNumber('file')->name('visa.show');
     Route::post('/visa/{file}', [CashierController::class, 'visaStore'])->whereNumber('file')->middleware('throttle:30,1')->name('visa.store');
     // The visa fee AMEGA pays out (the UAE), once an admin approved it: the cashier pays it and files the receipt.
-    Route::post('/visa/{file}/payout', [CashierController::class, 'visaPayout'])->whereNumber('file')->middleware('throttle:30,1')->name('visa.payout');
     Route::get('/visa/{file}/soa', [CashierController::class, 'visaSoa'])->whereNumber('file')->name('visa.soa');
     // New SRRV applications the admin approved: the cashier takes their payments.
     Route::get('/srrv', [CashierController::class, 'srrv'])->name('srrv.index');
