@@ -154,6 +154,16 @@
                             <span class="note">For processing within one (1) to five (5) business days prior to the intended submission date.</span></td>
                         <td class="num">Php5,000</td><td></td><td></td>
                     </tr>
+                @elseif ($application->costLines->isNotEmpty())
+                    {{-- The costing the admin set when approving: each line with its remarks; they add up to the total below. --}}
+                    <tr class="group"><td colspan="4">{{ $isVisitVisa ? 'Tourist Visa: ' : '' }}{{ $serviceLabel ?: $visaType }}{{ (int) $applicants > 1 ? ' · '.$applicants.' applicants' : '' }}</td></tr>
+                    @foreach ($application->costLines as $line)
+                        <tr>
+                            <td><span class="box">✓</span>{{ $line->description }}@if ($line->remarks)<br><span class="note">{{ $line->remarks }}</span>@endif</td>
+                            <td></td><td></td>
+                            <td class="num">{{ $peso((float) $line->amount) }}</td>
+                        </tr>
+                    @endforeach
                 @else
                     {{-- What this client availed: the amounts are the file's own, so they add up to the total below. --}}
                     @if ($isVisitVisa)

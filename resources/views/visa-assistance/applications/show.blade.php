@@ -147,6 +147,8 @@
 
     @include('visa-assistance.partials._approval-banner', ['file' => $application])
 
+    @include('visa-assistance.applications._costing-notice', ['application' => $application])
+
     @include('visa-assistance.applications._lock', ['application' => $application])
 
     @unless ($application->isEVisa())
@@ -546,6 +548,15 @@
         <div id="fees" class="scroll-mt-32 {{ $hideDetails ? 'lg:col-span-3' : '' }} rounded-2xl bg-white border border-gray-200 shadow-card p-6">
             <h2 class="font-heading text-sm font-extrabold text-dark mb-4">{{ $paymentOpen ? 'Fees' : 'Estimate' }}</h2>
             <ul class="space-y-2.5">
+                @if ($application->costLines->isNotEmpty())
+                    {{-- The costing the admin set when approving. --}}
+                    @foreach ($application->costLines as $line)
+                        <li class="flex items-start justify-between gap-3 text-xs">
+                            <span class="text-dark/55">{{ $line->description }}@if ($line->remarks)<span class="block text-[11px] text-dark/40">{{ $line->remarks }}</span>@endif</span>
+                            <span class="font-semibold text-dark whitespace-nowrap">{{ number_format((float) $line->amount, 2) }}</span>
+                        </li>
+                    @endforeach
+                @else
                 <li class="flex items-center justify-between text-xs">
                     <span class="text-dark/55">Service fee</span>
                     <span class="font-semibold text-dark">{{ number_format((float) $application->service_fee, 2) }}</span>
@@ -573,6 +584,7 @@
                         <span class="text-dark/55">e-Travel</span>
                         <span class="font-semibold text-dark">{{ number_format((float) $application->etravel_fee, 2) }}</span>
                     </li>
+                @endif
                 @endif
             </ul>
 

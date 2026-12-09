@@ -6,6 +6,7 @@ use App\Models\Concerns\HasEditRequests;
 use App\Models\Concerns\HasPaymentPlan;
 use App\Models\Concerns\NeedsAdminApproval;
 use App\Models\Scopes\OwnFilesScope;
+use App\Support\Costing;
 use App\Support\VisaChecklist;
 use App\Support\VisaFlow;
 use App\Support\VisaPlaybook;
@@ -16,8 +17,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * A visa assistance counter file. Covers any of the services the counter
@@ -326,6 +329,13 @@ class VisaApplication extends Model
             'visa_duration_days' => 'integer',
             'has_inviter' => 'boolean',
             'visa_payout_amount' => 'decimal:2',
+            'costing_updated_at' => 'datetime',
+            'costing_updated_by' => 'integer',
+            'costing_previous_total' => 'decimal:2',
+            'costing_amounts_changed' => 'boolean',
+            'costing_headcount' => 'integer',
+            'agreement_resign_needed' => 'boolean',
+            'agreement_reprinted_at' => 'datetime',
             'visa_payout_requested_by' => 'integer',
             'visa_payout_requested_at' => 'datetime',
             'visa_payout_reviewed_by' => 'integer',
@@ -421,6 +431,142 @@ class VisaApplication extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(VisaApplicationDocument::class);
+    }
+
+    /** The file's own fees, in the order the costing lists them: column => the line's default description. */
+    public const COST_FEES = [
+        'service_fee' => 'Service Fee',
+        'visa_fee' => 'Visa Fee',
+        'rush_fee' => 'Rush Processing Surcharge',
+        'insurance_fee' => 'Insurance',
+        'etravel_fee' => 'e-Travel',
+    ];
+
+    /** The costing lines an admin set when approving the file (see Costing), in their order. */
+    public function costLines(): MorphMany
+    {
+        return $this->morphMany(CostLine::class, 'costable')->orderBy('position')->orderBy('id');
+    }
+
+    public function costingUpdatedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'costing_updated_by');
+    }
+
+    /**
+     * The costing as it stands: the saved lines, or the file's own fees before any were saved.
+     *
+     * @return list<array{id: ?int, fee_key: ?string, description: string, amount: float, remarks: string}>
+     */
+    public function costingRows(): array
+    {
+        return Costing::rows($this, self::COST_FEES);
+    }
+
+    /**
+     * Save the costing an admin sent with the approval. When an amount changed after the client signed the agreement,
+     * the signature is cleared: the client signs the new agreement before the file moves on. A change to remarks or
+     * descriptions only keeps the signature; the agent is still shown that the agreement can be reprinted.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array{changed: bool, amounts_changed: bool, old_total: float, new_total: float, log: list<string>}
+     */
+    public function applyCosting(array $rows, User $by): array
+    {
+        if ($refusal = $this->visaFeeCostingRefusal($rows)) {
+            throw ValidationException::withMessages(['costing' => $refusal]);
+        }
+
+        $result = Costing::apply($this, self::COST_FEES, $rows, $by, (float) $this->amount_paid);
+
+        if ($result['changed']) {
+            $resign = $result['amounts_changed'] && $this->agreement_signed_at !== null;
+            $this->forceFill([
+                'costing_updated_at' => now(),
+                'costing_updated_by' => $by->id,
+                'costing_previous_total' => $result['old_total'],
+                'costing_amounts_changed' => $result['amounts_changed'],
+                'costing_headcount' => $this->feeHeadcount(),
+                'agreement_reprinted_at' => null,
+            ] + ($resign ? ['agreement_signed_at' => null, 'agreement_resign_needed' => true] : []))->save();
+        }
+
+        return $result;
+    }
+
+    /**
+     * A destination where AMEGA pays the visa fee (VisaFlow 'pays_visa_fee') pays the Visa Fee line, so the costing may
+     * not empty it, nor change it while a payment of it is with the admin or approved and not yet paid.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     */
+    public function visaFeeCostingRefusal(array $rows): ?string
+    {
+        if (! $this->flowRule('pays_visa_fee') || $this->visa_paid_out_at !== null) {
+            return null;
+        }
+
+        $line = collect($rows)->first(fn (array $row): bool => ($row['fee_key'] ?? null) === 'visa_fee');
+        $amount = round((float) ($line['amount'] ?? 0), 2);
+        $current = round((float) $this->visa_fee, 2);
+
+        return match (true) {
+            in_array($this->visa_payout_status, ['requested', 'approved'], true) && $amount !== $current => 'The visa fee payment of '.$this->currency.' '.number_format((float) $this->visa_payout_amount, 2)
+                .' is '.($this->visa_payout_status === 'requested' ? 'waiting for approval' : 'approved and not paid yet').'. Leave the Visa Fee line as it is.',
+            $current > 0 && $amount <= 0 => 'AMEGA pays the Visa Fee line to the embassy for this destination, so it cannot be 0. Put other costs on their own lines.',
+            default => null,
+        };
+    }
+
+    /**
+     * Staff changed the fees on a file the client had already signed for: the signature is cleared, as when the admin
+     * changes an amount, and the client signs the new agreement before the file moves on or pays.
+     *
+     * @param  array<string, mixed>  $before  the fee columns and total_amount as they were
+     */
+    public function feesChangedAfterSigning(array $before, User $by): bool
+    {
+        if ($this->agreement_signed_at === null) {
+            return false;
+        }
+
+        $changed = collect(array_keys(self::COST_FEES))->push('total_amount')
+            ->contains(fn (string $column): bool => round((float) ($before[$column] ?? 0), 2) !== round((float) $this->getAttribute($column), 2));
+        if (! $changed) {
+            return false;
+        }
+
+        $this->forceFill([
+            'costing_updated_at' => now(),
+            'costing_updated_by' => $by->id,
+            'costing_previous_total' => (float) ($before['total_amount'] ?? 0),
+            'costing_amounts_changed' => true,
+            'agreement_reprinted_at' => null,
+            'agreement_signed_at' => null,
+            'agreement_resign_needed' => true,
+        ])->save();
+
+        return true;
+    }
+
+    /** Staff changed a fee on a file with costing lines: the lines follow it and the total is their sum again. */
+    public function syncCostLines(?int $by = null): void
+    {
+        Costing::sync($this, self::COST_FEES, $by);
+    }
+
+    /** The costing changed and the agreement has not been printed since (or the client must sign again). */
+    public function costingNeedsReprint(): bool
+    {
+        return $this->agreement_resign_needed
+            || ($this->costing_updated_at !== null && ($this->agreement_reprinted_at === null || $this->agreement_reprinted_at->lt($this->costing_updated_at)));
+    }
+
+    /** A group E-Visa whose costing the admin set for a different number of applicants than it has now. */
+    public function costingHeadcountChanged(): bool
+    {
+        return $this->isEVisaGroup() && $this->costing_headcount !== null && $this->costLines()->exists()
+            && $this->feeHeadcount() !== $this->costing_headcount;
     }
 
     public function creator(): BelongsTo
@@ -594,6 +740,11 @@ class VisaApplication extends Model
         // Nothing moves on until the admin has approved the file.
         if ($held = $this->approvalBlocker('advanced')) {
             return $held;
+        }
+
+        // An amount changed after the client signed: the client signs the new agreement first.
+        if ($this->agreement_resign_needed) {
+            return 'The amounts changed after the client signed. Print the new agreement and record that the client signed it.';
         }
 
         if ($this->isFeeFirst()) {
@@ -1115,7 +1266,7 @@ class VisaApplication extends Model
     public function repriceFrom(int $oldCount): void
     {
         $count = $this->feeHeadcount();
-        if (! $this->isEVisaGroup() || $count === $oldCount || (float) $this->service_fee + (float) $this->visa_fee <= 0) {
+        if (! $this->isEVisaGroup() || $count === $oldCount || (float) $this->service_fee + (float) $this->visa_fee <= 0 || $this->costLines()->exists()) {
             return;
         }
 

@@ -616,6 +616,7 @@ class VisaApplicationController extends Controller
         $visaFee = (float) ($validated['visa_fee'] ?? 0);
         $insuranceFee = (float) ($validated['insurance_fee'] ?? 0);
         $etravelFee = (float) ($validated['etravel_fee'] ?? 0);
+        $feesBefore = $application->only([...array_keys(VisaApplication::COST_FEES), 'total_amount']);
 
         $application->update([
             'client_name' => $validated['client_name'],
@@ -649,6 +650,10 @@ class VisaApplicationController extends Controller
             'remarks' => $validated['remarks'] ?? null,
         ]);
 
+        // Costing lines the admin set follow the fees typed here; lines the admin added stay, and the total is their sum.
+        $application->syncCostLines(Auth::id());
+        $resign = $application->feesChangedAfterSigning($feesBefore, $request->user());
+
         // An E-Visa still at Step 2 is sent from there, with its applicants and fee, not by an edit.
         if (! ($application->isEVisa() && $application->status === 'agreement' && $application->approval_status === null)) {
             DeskApproval::saved($application, $request->user(), 'Visa Assistance', (string) $application->client_name, 'admin.visa-approvals.index', $application->wasChanged());
@@ -657,7 +662,8 @@ class VisaApplicationController extends Controller
         ActivityLogger::log('Visa Assistance', 'UPDATE', "Updated transaction {$application->reference}");
 
         return redirect()->route('visa.applications.show', $application)
-            ->with('success', 'Transaction updated.'.($application->isAwaitingApproval() ? ' It goes to the admin for approval.' : ''));
+            ->with('success', 'Transaction updated.'.($application->isAwaitingApproval() ? ' It goes to the admin for approval.' : '')
+                .($resign ? ' The fees changed after the client signed: print the new agreement for the client to sign again.' : ''));
     }
 
     /**
@@ -799,6 +805,11 @@ class VisaApplicationController extends Controller
             return back()->with('success', count($ticked) === count($tasks) ? 'Every item is ticked: the file can move on.' : 'Saved: '.count($ticked).' of '.count($tasks).' ticked.');
         }
 
+        // The amounts changed after the client signed: the new signature is recorded once the new agreement is printed.
+        if ($application->status === 'agreement' && ! $request->has('service_fee') && $application->agreement_resign_needed) {
+            return $this->recordAgreementResigned($application);
+        }
+
         // The client signs an agreement that states the fee, so the fee is saved first.
         if ($application->status === 'agreement' && ! $request->has('service_fee') && $application->agreementNeedsFee()) {
             return back()->with('error', 'Save the fee first, then record that the client signed the agreement.');
@@ -811,7 +822,7 @@ class VisaApplicationController extends Controller
 
         $updates = match ($application->status) {
             // E-Visa Step 2 also takes the fee: the form that carries a service fee saves it, the other records the signature.
-            'agreement' => $application->isFeeFirst() && $request->has('service_fee') ? $this->eVisaFee($request, $application) : ['agreement_signed_at' => now()],
+            'agreement' => $application->isFeeFirst() && $request->has('service_fee') ? $this->eVisaFee($request, $application) : ['agreement_signed_at' => now(), 'agreement_resign_needed' => false],
             'acknowledged' => ['acknowledgement_signed_at' => now()],
             // Documents (Non-Immigrant): the Acknowledgment is signed at the same step; a flow that tracks it also
             // records where the documents stand (Pending, Complete Documents, On Hold, For Verification).
@@ -872,7 +883,16 @@ class VisaApplicationController extends Controller
             return back()->with('error', 'Pay the visa fee first: request it from the admin, then record the payment once it is approved and paid.');
         }
 
-        $application->update($updates);
+        $feesBefore = $application->only([...array_keys(VisaApplication::COST_FEES), 'total_amount']);
+        $application->forceFill($updates)->save();
+        if (array_key_exists('service_fee', $updates)) {
+            $application->syncCostLines(Auth::id());
+            if ($application->feesChangedAfterSigning($feesBefore, $request->user())) {
+                ActivityLogger::log('Visa Assistance', 'COSTING', "Fees on {$application->reference} changed after the client signed: total {$application->currency} ".number_format((float) $feesBefore['total_amount'], 2).' → '.number_format((float) $application->total_amount, 2).'. The agreement signature was cleared.');
+
+                return back()->with('success', 'Fee saved. It changed after the client signed: print the new agreement for the client to sign again.');
+            }
+        }
 
         ActivityLogger::log('Visa Assistance', 'RECORD_STAGE', "Recorded {$application->status} on {$application->reference}");
 
@@ -1454,6 +1474,12 @@ class VisaApplicationController extends Controller
 
         ActivityLogger::log('Visa Assistance', 'PRINT', "Printed the service agreement for {$application->reference}");
 
+        // The costing changed: printing the new agreement clears the reprint notice.
+        if ($application->costing_updated_at !== null) {
+            $application->forceFill(['agreement_reprinted_at' => now()])->save();
+        }
+        $application->load('costLines');
+
         return view('visa-assistance.applications.agreement', [
             'application' => $application,
             'name' => mb_strtoupper($primary?->full_name ?: $application->client_name),
@@ -1491,6 +1517,31 @@ class VisaApplicationController extends Controller
         $priced = $price > 0 ? ((float) $application->service_fee + (float) $application->visa_fee) / $price : 0;
 
         return $priced > $named && floor($priced) === $priced ? (int) $priced : $named;
+    }
+
+    /**
+     * An amount changed after the client signed, which cleared the signature: the agent records that the
+     * client signed the new agreement, and the file can move on again.
+     */
+    public function recordAgreementResigned(VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+
+        if (! $application->agreement_resign_needed) {
+            return back()->with('error', 'The client does not need to sign the agreement again.');
+        }
+
+        if ($application->agreement_reprinted_at === null || $application->agreement_reprinted_at->lt($application->costing_updated_at)) {
+            return back()->with('error', 'Print the new agreement first, so the client signs the new amounts.');
+        }
+
+        $application->forceFill(['agreement_signed_at' => now(), 'agreement_resign_needed' => false])->save();
+
+        ActivityLogger::log('Visa Assistance', 'AGREEMENT_RESIGNED', "Recorded that the client signed the new agreement on {$application->reference} (total {$application->currency} ".number_format((float) $application->total_amount, 2).')');
+
+        return back()->with('success', 'Recorded that the client signed the new agreement.');
     }
 
     /**

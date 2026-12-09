@@ -312,6 +312,8 @@ Route::middleware(['auth', 'visa'])->prefix('visa-assistance')->name('visa.')->g
     Route::post('/applications/{application}/payments', [VisaApplicationController::class, 'recordPayment'])->name('applications.payments');
     Route::get('/applications/{application}/acknowledgement', [VisaApplicationController::class, 'acknowledgement'])->name('applications.acknowledgement');
     Route::get('/applications/{application}/agreement', [VisaApplicationController::class, 'agreement'])->name('applications.agreement');
+    // The admin changed the costs after the client signed: the client signed the new agreement.
+    Route::post('/applications/{application}/agreement-resigned', [VisaApplicationController::class, 'recordAgreementResigned'])->name('applications.agreement-resigned');
     Route::get('/applications/{application}/consent', [DataPrivacyConsentController::class, 'visa'])->name('applications.consent');
 
     // Tourist visa extensions: the BI's CGAF and documentary checklist, filled and printed here.

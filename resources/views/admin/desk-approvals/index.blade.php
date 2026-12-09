@@ -126,6 +126,9 @@
                         @elseif ($tab === 'pending')
                             <form x-show="mode === 'approve'" style="display: none" method="POST" action="{{ route($routePrefix.'.approve', [$item['kind'], $item['id']]) }}" class="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 border border-slate-200 px-4 py-3">
                                 @csrf
+                                @if (! empty($item['costing']) && ! ($item['payout'] ?? false))
+                                    @include('admin.desk-approvals._costing', ['costing' => $item['costing']])
+                                @endif
                                 @if (\App\Support\Commissions::visibleTo(auth()->user()) && ! ($item['payout'] ?? false))
                                 <label class="flex items-center gap-2 text-sm text-slate-700">
                                     <span>Agent commission (₱)</span>

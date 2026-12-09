@@ -45,6 +45,7 @@ class VisaPaymentRecorder
             $file->isAwaitingApproval() => 'This file is waiting for admin approval. Payment is taken once it is approved.',
             $file->isFeeFirst() && $file->approval_status === null => 'This file has not been sent to the admin yet. Payment is taken once it is approved.',
             $file->isReturned() => 'This file was returned to the agent. Payment is taken once it is corrected and approved.',
+            $file->agreement_resign_needed => 'The amounts changed after the client signed. Payment is taken once the client signs the new agreement (the agent records it on the file).',
             (float) $file->total_amount <= 0 => 'This file has no total amount yet, so payment cannot be recorded against it.',
             $file->outstandingBalance() <= 0 => 'This file is paid in full.',
             default => null,

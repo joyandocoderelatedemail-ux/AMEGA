@@ -9,10 +9,12 @@ use App\Notifications\VisaEditRequestNotification;
 use App\Services\ActivityLogger;
 use App\Support\Approvals;
 use App\Support\Commissions;
+use App\Support\Costing;
 use App\Support\DateRange;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /**
@@ -56,9 +58,9 @@ class VisaApprovalController extends Controller
             return $this->decidePayout($request, $id, true);
         }
 
-        $request->validate(
-            ['admin_acknowledged' => ['accepted']] + Commissions::rules($request->user()),
-            ['admin_acknowledged.accepted' => 'Tick the acknowledgement to confirm you reviewed the details.'],
+        $validated = $request->validate(
+            ['admin_acknowledged' => ['accepted'], 'costing_open' => ['nullable', 'boolean']] + Costing::rules() + Commissions::rules($request->user()),
+            ['admin_acknowledged.accepted' => 'Tick the acknowledgement to confirm you reviewed the details.'] + Costing::messages(),
         );
 
         $file = VisaApplication::findOrFail($id);
@@ -71,18 +73,40 @@ class VisaApprovalController extends Controller
             return back()->with('error', $refusal);
         }
 
-        $file->forceFill([
-            'approval_status' => VisaApplication::APPROVAL_APPROVED,
-            'reviewed_by' => $request->user()->id,
-            'reviewed_at' => now(),
-            'review_note' => null,
-        ])->save();
+        // The costing the admin opened with Add Costing Details: its lines set the fees and the total, saved with the approval.
+        $costing = DB::transaction(function () use ($request, $validated, $file) {
+            $costing = $request->boolean('costing_open') && ! empty($validated['costing'])
+                ? $file->applyCosting($validated['costing'], $request->user())
+                : null;
+
+            $file->forceFill([
+                'approval_status' => VisaApplication::APPROVAL_APPROVED,
+                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(),
+                'review_note' => null,
+            ])->save();
+
+            return $costing;
+        });
+
+        if ($costing['changed'] ?? false) {
+            $money = fn (float $amount): string => $file->currency.' '.number_format($amount, 2);
+            ActivityLogger::log('Visa Assistance', 'COSTING', "Costing on {$file->reference}: total {$money($costing['old_total'])} → {$money($costing['new_total'])}; ".implode('; ', $costing['log'])
+                .($file->agreement_resign_needed ? '. The agreement signature was cleared: the client signs the new agreement.' : ''));
+        }
 
         ActivityLogger::log('Visa Assistance', 'APPROVE', "Approved {$file->reference} (acknowledged as correct by {$request->user()->name})");
 
         Commissions::record($request, 'visa_assistance', 'file', $file, $file->reference, $file->client_name);
 
-        return redirect()->route('admin.visa-approvals.index')->with('success', "{$file->reference} approved. It is now with the cashier for payment.");
+        $costed = match (true) {
+            ! ($costing['changed'] ?? false) => '',
+            $file->agreement_resign_needed => ' The new total is '.$file->currency.' '.number_format((float) $file->total_amount, 2).': the agent prints the new agreement for the client to sign again.',
+            $costing['amounts_changed'] => ' The new total is '.$file->currency.' '.number_format((float) $file->total_amount, 2).': the agent can print the new agreement.',
+            default => ' The costing details were updated: the agent can reprint the agreement.',
+        };
+
+        return redirect()->route('admin.visa-approvals.index')->with('success', "{$file->reference} approved. It is now with the cashier for payment.{$costed}");
     }
 
     public function reject(Request $request, string $kind, int $id): RedirectResponse
@@ -229,7 +253,7 @@ class VisaApprovalController extends Controller
      */
     private function items(string $status): Collection
     {
-        $files = VisaApplication::with(['acknowledgedBy:id,name', 'reviewedBy:id,name'])->where('approval_status', $status)->get()
+        $files = VisaApplication::with(['acknowledgedBy:id,name', 'reviewedBy:id,name', 'costLines'])->where('approval_status', $status)->get()
             ->map(fn (VisaApplication $file): array => $this->row($file));
 
         // A released file an agent asked to unlock waits here too (declined ones are listed with the returned files).
@@ -306,6 +330,15 @@ class VisaApprovalController extends Controller
             'at' => $at,
             'sort' => $at?->timestamp ?? 0,
             'url' => route('visa.applications.show', [$file, 'preview' => 1]),
+            // The approve form's Add Costing Details starts from these lines.
+            'costing' => $file->approval_status === VisaApplication::APPROVAL_PENDING ? [
+                'rows' => $file->costingRows(),
+                'currency' => $file->currency,
+                'paid' => (float) $file->amount_paid,
+                'group' => $file->isEVisaGroup() ? $file->feeHeadcount() : null,
+                'signed' => $file->agreement_signed_at !== null,
+                'payout' => $file->flowRule('pays_visa_fee') && $file->visa_paid_out_at === null,
+            ] : null,
             'search' => implode(' ', [$file->reference, $label, $file->client_name, $file->destination_country, $file->acknowledgedBy?->name]),
         ];
     }

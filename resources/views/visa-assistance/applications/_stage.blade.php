@@ -160,9 +160,9 @@
                     $serviceRate = round((float) $application->service_fee / $people, 2);
                     $visaRate = round((float) $application->visa_fee / $people, 2);
                 @endphp
-                {{-- The total follows what is typed; Save fee stores it. --}}
+                {{-- The total follows what is typed; Save fee stores it. Everything else on the file (rush, insurance, e-Travel, lines the admin added) is "extra". --}}
                 <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end" @input="feeChanged = true"
-                      x-data="{ service: {{ Js::from(old('service_fee', $serviceRate)) }}, visa: {{ Js::from(old('visa_fee', $visaRate)) }}, people: {{ $people }}, extra: {{ (float) $application->rush_fee + (float) $application->insurance_fee + (float) $application->etravel_fee }},
+                      x-data="{ service: {{ Js::from(old('service_fee', $serviceRate)) }}, visa: {{ Js::from(old('visa_fee', $visaRate)) }}, people: {{ $people }}, extra: {{ round((float) $application->total_amount - (float) $application->service_fee - (float) $application->visa_fee, 2) }},
                               get total() { return ((parseFloat(this.service) || 0) + (parseFloat(this.visa) || 0)) * this.people + this.extra; } }">
                     @csrf
                     <div>
@@ -183,6 +183,9 @@
                     @endunless
                 </form>
                 <p class="mt-3 text-[11px] font-semibold text-amber-800" @unless ($needsFee) x-show="feeChanged" x-cloak @endunless>Save the fee first. Then print the agreement and have the client sign it.</p>
+                @unless ($application->costingNeedsReprint())
+                    <div class="mt-3 max-w-xl">@include('visa-assistance.applications._costing-lines', ['application' => $application])</div>
+                @endunless
             @endif
             <div class="{{ $application->isFeeFirst() ? 'mt-4 pt-4 border-t border-gray-100' : '' }} {{ $needsFee ? 'opacity-50' : '' }}" data-agreement
                  @if ($needsFee) inert @elseif ($application->isFeeFirst()) :inert="feeChanged" :class="feeChanged && 'opacity-50'" @endif>
@@ -199,6 +202,9 @@
             @endif
             @if ($application->agreement_signed_at)
                 <p class="text-xs font-semibold text-emerald-700">Signed {{ $application->agreement_signed_at->format('M d, Y g:i A') }}.</p>
+            @elseif ($application->agreement_resign_needed)
+                {{-- The amounts changed after signing: the new signature is recorded from the notice at the top. --}}
+                <p class="text-xs font-semibold text-amber-800">The amounts changed after the client signed: print the new agreement, then record the new signature at the top of the page.</p>
             @else
                 <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="m-0">
                     @csrf
