@@ -47,14 +47,14 @@
 
     <dl class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         @foreach ([
-            ['Total revenue', $money($service['revenue']), 'Received from clients'.$inRange],
-            ['Still to collect', $money($service['outstanding']), 'On '.$units.' opened'.($range->isAllTime() ? ' to date' : $inRange)],
-            [Str::ucfirst($units), number_format($service['files']), 'Opened'.($range->isAllTime() ? ' to date' : $inRange)],
-            ['Completed', number_format($service['states']['done']), $service['files'] > 0 ? round($service['states']['done'] / $service['files'] * 100).'% of the '.$units.' opened' : 'No '.$units.($range->isAllTime() ? ' yet' : $inRange)],
-        ] as [$label, $figure, $note])
+            ['Total revenue', $money($service['revenue']), 'Received from clients'.$inRange, true],
+            ['Still to collect', $money($service['outstanding']), 'On '.$units.' opened'.($range->isAllTime() ? ' to date' : $inRange), true],
+            [Str::ucfirst($units), number_format($service['files']), 'Opened'.($range->isAllTime() ? ' to date' : $inRange), false],
+            ['Completed', number_format($service['states']['done']), $service['files'] > 0 ? round($service['states']['done'] / $service['files'] * 100).'% of the '.$units.' opened' : 'No '.$units.($range->isAllTime() ? ' yet' : $inRange), false],
+        ] as [$label, $figure, $note, $isMoney])
             <div class="{{ $card }} p-5 min-w-0">
                 <dt class="text-xs font-semibold text-slate-500">{{ $label }}</dt>
-                <dd class="mt-2 text-2xl leading-tight font-bold text-slate-900 tracking-tight tabular-nums break-words">{{ $figure }}</dd>
+                <dd class="{{ $isMoney ? 'money-blur ' : '' }}mt-2 text-2xl leading-tight font-bold text-slate-900 tracking-tight tabular-nums break-words">{{ $figure }}</dd>
                 <dd class="mt-1.5 text-xs text-slate-500">{{ $note }}</dd>
             </div>
         @endforeach
@@ -81,7 +81,7 @@
             @if ($start)
                 @foreach ($metrics as $metric => $metricLabel)
                     <div class="mt-5 flex gap-3" x-show="mode === '{{ $metric }}'" @if ($metric !== $start) style="display: none" @endif>
-                        <div class="w-12 h-60 flex flex-col justify-between text-right text-[11px] text-slate-400 tabular-nums -mt-1.5" aria-hidden="true">
+                        <div class="{{ $metric !== 'files' ? 'money-blur ' : '' }}w-12 h-60 flex flex-col justify-between text-right text-[11px] text-slate-400 tabular-nums -mt-1.5" aria-hidden="true">
                             @foreach ([1, 0.5, 0] as $fraction)<span>{{ $axis($metric, $max[$metric] * $fraction) }}</span>@endforeach
                         </div>
                         <div class="flex-1 min-w-0">
@@ -91,7 +91,7 @@
                                 @foreach ($trend as $bucket)
                                     <div class="flex-1 min-w-0 h-full flex flex-col justify-end items-center group relative">
                                         {{-- Edge bars anchor their tooltip inward so it never runs off the card. --}}
-                                        <div class="absolute -top-2 {{ $loop->index < count($trend) / 3 ? 'left-0' : ($loop->index >= count($trend) * 2 / 3 ? 'right-0' : '') }} opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none bg-slate-900 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-lg whitespace-nowrap z-20 tabular-nums">{{ $bucket['label'] }}: {{ $value($metric, $bucket[$metric]) }}</div>
+                                        <div class="absolute -top-2 {{ $loop->index < count($trend) / 3 ? 'left-0' : ($loop->index >= count($trend) * 2 / 3 ? 'right-0' : '') }} opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none bg-slate-900 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-lg whitespace-nowrap z-20 tabular-nums">{{ $bucket['label'] }}: <span class="{{ $metric !== 'files' ? 'money-blur' : '' }}">{{ $value($metric, $bucket[$metric]) }}</span></div>
                                         <div class="w-full max-w-[56px] rounded-t-md bg-navy-700 group-hover:bg-navy-600 transition-colors" role="img" aria-label="{{ $bucket['label'] }}: {{ $value($metric, $bucket[$metric]) }}"
                                              style="height: {{ $bucket[$metric] > 0 ? max(2, round($bucket[$metric] / $max[$metric] * 100, 1)) : 0 }}%"></div>
                                     </div>
@@ -149,7 +149,7 @@
                     </tr></thead>
                     <tbody class="divide-y divide-slate-100">
                         @foreach ($service['breakdown'] as $group)
-                            <tr><td class="px-5 py-3 text-slate-700">{{ $group['label'] }}</td><td class="px-3 py-3 text-right tabular-nums text-slate-600">{{ number_format($group['files']) }}</td><td class="px-5 py-3 text-right font-semibold tabular-nums text-slate-900">{{ $money($group['revenue']) }}</td></tr>
+                            <tr><td class="px-5 py-3 text-slate-700">{{ $group['label'] }}</td><td class="px-3 py-3 text-right tabular-nums text-slate-600">{{ number_format($group['files']) }}</td><td class="px-5 py-3 text-right font-semibold tabular-nums text-slate-900"><span class="money-blur">{{ $money($group['revenue']) }}</span></td></tr>
                         @endforeach
                     </tbody>
                 </table>
@@ -175,7 +175,7 @@
                                     <td class="px-5 py-3"><a href="{{ $file['url'] }}" class="font-semibold text-slate-900 hover:text-navy-700 hover:underline">{{ $file['client'] ?: 'No name' }}</a><span class="block text-[11px] text-slate-500"><span class="font-mono">{{ $file['reference'] }}</span> &middot; {{ $file['kind'] }}</span></td>
                                     <td class="px-3 py-3 text-slate-600 whitespace-nowrap">{{ $file['opened']->format('M j, Y') }}</td>
                                     <td class="px-3 py-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap {{ $pill[$file['state']] }}">{{ $states[$file['state']][0] }}</span></td>
-                                    <td class="px-5 py-3 text-right font-semibold tabular-nums text-slate-900 whitespace-nowrap">{{ $money(array_filter($file['paid'])) }}</td>
+                                    <td class="px-5 py-3 text-right font-semibold tabular-nums text-slate-900 whitespace-nowrap"><span class="money-blur">{{ $money(array_filter($file['paid'])) }}</span></td>
                                 </tr>
                             @endforeach
                         </tbody>

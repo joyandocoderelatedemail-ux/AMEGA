@@ -36,7 +36,16 @@
 @endphp
 
 @section('content')
-<div class="space-y-5 sm:space-y-6">
+{{-- Amounts are blurred until Unhide is clicked, so they are not read over a shoulder by accident. The choice is kept in
+     this browser until Hide is clicked. --}}
+<style>
+    .money-hidden .money-blur { filter: blur(7px); user-select: none; }
+    .money-blur { transition: filter .15s ease; }
+</style>
+<div class="money-hidden space-y-5 sm:space-y-6" data-money-root
+     x-data="{ shown: localStorage.getItem('amega.dashboard.amounts') === 'shown',
+               toggle() { this.shown = ! this.shown; localStorage.setItem('amega.dashboard.amounts', this.shown ? 'shown' : 'hidden') } }"
+     :class="shown ? '' : 'money-hidden'">
 
     @include('admin.partials._date-range', ['range' => $range, 'action' => route('admin.dashboard'), 'keep' => request()->only('service', 'staff', 'staff_role')])
 
@@ -44,7 +53,14 @@
     <section aria-labelledby="services-heading">
         <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
             <h2 id="services-heading" class="{{ $title }}">Service Desks</h2>
-            <p class="text-xs text-slate-500">Total revenue received from clients{{ auth()->user()->isAdmin() ? '' : ', on the files you can see' }} &middot; click a service for its analytics</p>
+            <div class="flex flex-wrap items-center gap-3">
+                <p class="text-xs text-slate-500">Total revenue received from clients{{ auth()->user()->isAdmin() ? '' : ', on the files you can see' }} &middot; click a service for its analytics</p>
+                <button type="button" @click="toggle()" :aria-pressed="shown.toString()" data-money-toggle
+                        class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                    <span x-show="! shown" class="inline-flex items-center gap-1.5"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Unhide amounts</span>
+                    <span x-show="shown" style="display: none" class="inline-flex items-center gap-1.5"><i data-lucide="eye-off" class="w-3.5 h-3.5"></i> Hide amounts</span>
+                </button>
+            </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             @foreach ($services as $item)
@@ -57,9 +73,9 @@
                         <i data-lucide="chevron-right" class="w-4 h-4 ml-auto text-slate-300 group-hover:text-navy-700 shrink-0"></i>
                     </span>
                     <span class="block min-w-0">
-                        <span class="block text-[28px] leading-none font-bold text-slate-900 tracking-tight tabular-nums truncate">{{ $money('PHP', $item['revenue']['PHP'] ?? 0.0) }}</span>
+                        <span class="money-blur block text-[28px] leading-none font-bold text-slate-900 tracking-tight tabular-nums truncate">{{ $money('PHP', $item['revenue']['PHP'] ?? 0.0) }}</span>
                         {{-- Dollars are kept apart from pesos. --}}
-                        @foreach ($extra as $currency => $amount)<span class="block mt-1.5 text-sm font-bold text-slate-700 tabular-nums">+ {{ $money($currency, $amount) }}</span>@endforeach
+                        @foreach ($extra as $currency => $amount)<span class="money-blur block mt-1.5 text-sm font-bold text-slate-700 tabular-nums">+ {{ $money($currency, $amount) }}</span>@endforeach
                     </span>
                     <span class="mt-auto flex items-center gap-2 text-xs text-slate-500 min-w-0">
                         @if ($item['change'] !== null)
@@ -138,7 +154,7 @@
                                         @endif
                                     </td>
                                     <td class="px-5 py-3 text-right text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                                        {{ (float) $booking->total_amount > 0 ? '₱'.number_format((float) $booking->total_amount, 0) : '—' }}
+                                        <span class="money-blur">{{ (float) $booking->total_amount > 0 ? '₱'.number_format((float) $booking->total_amount, 0) : '—' }}</span>
                                     </td>
                                 </tr>
                             @endforeach

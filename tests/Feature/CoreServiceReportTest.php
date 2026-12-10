@@ -199,3 +199,17 @@ test('agents only see the services they can open, counting their own files', fun
     // A service they cannot open stays closed.
     $this->get(route('admin.dashboard', ['service' => 'visa']))->assertOk()->assertDontSee('data-service-analytics', false);
 });
+
+test('the dashboard amounts start blurred, with a button to unhide them', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    reportVisa($admin, ['amount_paid' => 8000]);
+
+    $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk()
+        ->assertSee('class="money-hidden', false)->assertSee('data-money-toggle', false)->assertSee('Unhide amounts')->assertSee('Hide amounts')
+        ->assertSee('<span class="money-blur block text-[28px]', false);
+
+    // The analytics page blurs its money too, but not its counts.
+    $page = $this->get(route('admin.dashboard', ['service' => 'visa']))->assertOk()->getContent();
+    expect(substr_count($page, 'money-blur'))->toBeGreaterThan(4)
+        ->and($page)->toMatch('/money-blur mt-2 text-2xl[^>]*>₱8,000/');
+});
