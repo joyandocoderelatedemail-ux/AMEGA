@@ -48,6 +48,8 @@
           x-init="$watch('step', () => { window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
           class="space-y-6">
         @csrf
+        {{-- One file per submission: a second press while the first is still saving is refused (VisaApplicationController::store). --}}
+        <input type="hidden" name="submission_token" value="{{ old('submission_token', (string) \Illuminate\Support\Str::uuid()) }}">
         @include('visa-assistance.visit-visa._copied-from')
         <input type="hidden" name="service_type" value="{{ $serviceType }}">
 
@@ -325,10 +327,10 @@
                 @endif
 
                 <div class="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-4 border-t border-gray-100">
-                    <button type="button" @click="submit($event)"
+                    <button type="button" data-send @click="submit($event)" :disabled="sending" :class="sending && 'opacity-50 cursor-not-allowed'"
                             class="px-6 py-3 rounded-full bg-primary text-white font-bold text-xs hover:bg-primary-dark shadow-md inline-flex items-center justify-center gap-2">
                         <i data-lucide="arrow-right" class="w-4 h-4"></i>
-                        Save &amp; continue to Service Agreement &amp; Fees
+                        <span x-text="sending ? 'Saving…' : 'Save & continue to Service Agreement & Fees'">Save &amp; continue to Service Agreement &amp; Fees</span>
                     </button>
                 </div>
             </section>
@@ -352,6 +354,8 @@
     // The E-Visa wizard: a check of Step 1 before the file is opened.
     function eVisaWizard(state, startStep) {
         return {
+            // Set once the form is submitted, so a second press does not send it again.
+            sending: false,
             ...state,
             step: startStep,
             problems: {},
@@ -368,6 +372,7 @@
                 delete this.problems.members;
             },
             submit(event) {
+                if (this.sending) return;
                 this.problems = {};
                 if (!this.name.trim()) this.problems.name = "Enter the client's full name.";
                 @if ($isCitizen)
@@ -384,6 +389,7 @@
                 }
                 @endif
                 if (Object.keys(this.problems).length) return;
+                this.sending = true;
                 event.target.closest('form').submit();
             },
         };

@@ -81,8 +81,11 @@
     <form method="POST" action="{{ route('visa.applications.store') }}" novalidate
           x-data="visaWizard({{ Js::from($state) }}, {{ $startStep }}, {{ Js::from(array_values($steps)) }})"
           x-init="$watch('step', () => { window.scrollTo({ top: 0, behavior: 'instant' }); $nextTick(() => window.lucide && lucide.createIcons()); })"
+          @submit="if (sending) { $event.preventDefault(); return; } sending = true"
           class="space-y-6">
         @csrf
+        {{-- One file per submission: a second press while the first is still saving is refused (VisaApplicationController::store). --}}
+        <input type="hidden" name="submission_token" value="{{ old('submission_token', (string) \Illuminate\Support\Str::uuid()) }}">
         @include('visa-assistance.visit-visa._copied-from')
         <input type="hidden" name="service_type" value="{{ $serviceType }}">
 
@@ -491,10 +494,10 @@
 
             <div class="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-4 border-t border-gray-100">
                 @include('partials._save-pending', ['desk' => 'visa', 'title' => $serviceLabel.' file', 'class' => 'px-6 py-3 rounded-full bg-white border border-amber-300 text-amber-800 font-bold text-xs hover:bg-amber-50 inline-flex items-center justify-center gap-2'])
-                <button type="submit" :disabled="! acknowledged" :class="! acknowledged && 'opacity-50 cursor-not-allowed'"
+                <button type="submit" data-send :disabled="! acknowledged || sending" :class="(! acknowledged || sending) && 'opacity-50 cursor-not-allowed'"
                         class="px-6 py-3 rounded-full bg-primary text-white font-bold text-xs hover:bg-primary-dark shadow-md inline-flex items-center justify-center gap-2">
                     <i data-lucide="{{ $sendsToAdmin ? 'send' : 'arrow-right' }}" class="w-4 h-4"></i>
-                    {{ $sendsToAdmin ? 'Send to Admin' : 'Continue' }}
+                    <span x-text="sending ? 'Sending…' : @js($sendsToAdmin ? 'Send to Admin' : 'Continue')">{{ $sendsToAdmin ? 'Send to Admin' : 'Continue' }}</span>
                 </button>
             </div>
         </section>
@@ -536,6 +539,8 @@
             ...state,
             titles,
             step: startStep,
+            // Set once the form is submitted, so a second press does not send it again.
+            sending: false,
             choice: listed ? state.destination : '',
             // A file already open on a destination no longer offered keeps it until another is picked.
             otherDestination: listed ? '' : state.destination,

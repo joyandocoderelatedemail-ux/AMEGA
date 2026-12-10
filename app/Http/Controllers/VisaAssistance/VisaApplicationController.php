@@ -37,6 +37,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -309,7 +310,43 @@ class VisaApplicationController extends Controller
     /**
      * Store a newly opened counter file.
      */
+    /** The file the current request opened, so store() can tie its submission token to it. */
+    private ?int $openedFileId = null;
+
+    /**
+     * Open a file, once per submission. Each form carries a one-time submission_token: a second press of Send to
+     * Admin (or a resent page) with the same token opens no second file, and goes to the one the first opened.
+     * A submission that failed (a missing field) frees its token, so the corrected form can be sent.
+     */
     public function store(Request $request): RedirectResponse
+    {
+        $token = preg_replace('/[^A-Za-z0-9-]/', '', (string) $request->input('submission_token'));
+        if ($token === '') {
+            return $this->openFile($request);
+        }
+
+        $key = 'visa-store:'.$request->user()->id.':'.substr($token, 0, 64);
+        if (! Cache::add($key, 'sending', now()->addHours(2))) {
+            $fileId = Cache::get($key);
+
+            return is_numeric($fileId)
+                ? redirect()->route('visa.applications.show', (int) $fileId)->with('success', 'This file was already sent, so it was not saved twice.')
+                : redirect()->route('visa.services', $request->input('service_type', 'visit_visa'))->with('success', 'This file is already being sent, so it was not saved twice. It appears in the list in a moment.');
+        }
+
+        try {
+            $response = $this->openFile($request);
+        } catch (\Throwable $e) {
+            Cache::forget($key);
+            throw $e;
+        }
+
+        $this->openedFileId !== null ? Cache::put($key, $this->openedFileId, now()->addHours(2)) : Cache::forget($key);
+
+        return $response;
+    }
+
+    private function openFile(Request $request): RedirectResponse
     {
         $serviceType = $request->input('service_type', 'visit_visa');
 
@@ -388,6 +425,7 @@ class VisaApplicationController extends Controller
             'payment_type' => $validated['payment_type'] ?? ((float) ($validated['amount_paid'] ?? 0) > 0 ? 'full' : 'deposit'),
             'remarks' => $validated['remarks'] ?? null,
         ]);
+        $this->openedFileId = $application->id;
 
         ActivityLogger::log('Visa Assistance', 'CREATE', "Opened transaction {$application->reference} ({$application->service_type}) for {$application->client_name}");
 

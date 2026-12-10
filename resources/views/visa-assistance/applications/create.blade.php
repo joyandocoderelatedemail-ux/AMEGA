@@ -26,8 +26,10 @@
         @endif
     </div>
 
-    <form method="POST" action="{{ route('visa.applications.store') }}">
+    <form method="POST" action="{{ route('visa.applications.store') }}" x-data="{ sending: false }"
+          @submit="if (sending) { $event.preventDefault(); return; } sending = true; $el.querySelectorAll('button[type=submit]').forEach(b => b.disabled = true)">
         @csrf
+        <input type="hidden" name="submission_token" value="{{ old('submission_token', (string) \Illuminate\Support\Str::uuid()) }}">
 
         @include('visa-assistance.applications._form', [
             'application' => null,
