@@ -28,7 +28,7 @@ class CruiseServiceSeeder extends Seeder
                 'Adora Mediterranea - Manila to Miyakojima, Japan',
             ]),
             'icon' => 'ship',
-            'image' => 'newassets/2026-2027 CRUISE/cruise-services-card.jpg',
+            'image' => 'images/services/cruise.jpg',
             'badge' => 'Fly & Cruise 2026-2027',
             'email' => 'ticketing@amegatravelandtour.com',
             'logo_strip' => 'images/services/cruise-lines.png',

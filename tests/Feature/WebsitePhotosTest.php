@@ -3,6 +3,7 @@
 use App\Models\Destination;
 use App\Models\GalleryItem;
 use App\Models\Service;
+use App\Support\WebImage;
 use Database\Seeders\DestinationSeeder;
 use Database\Seeders\GalleryItemSeeder;
 use Database\Seeders\ServiceSeeder;
@@ -27,4 +28,27 @@ test('the new website photos replace the old ones, can be put back, and leave st
     foreach ($photos as $photo) {
         expect(is_file(public_path($photo)))->toBeTrue($photo);
     }
+});
+
+test('the other four core services get their new photos, and the old ones can be put back', function () {
+    $this->seed(ServiceSeeder::class);
+    $migration = require database_path('migrations/2026_12_10_090000_use_new_core_service_photos.php');
+    $photos = fn () => Service::whereIn('title', ['Travel Services', 'Local Tour Services', 'Cruise Services', 'Passport Assistance'])->pluck('image', 'title')->all();
+
+    $migration->down();
+    expect($photos())->toBe([
+        'Passport Assistance' => 'images/public logo/passport.jpeg', 'Travel Services' => 'images/tours/tour-intl-1.jpg',
+        'Local Tour Services' => 'images/gallery/mtpinatubo-1.jpg', 'Cruise Services' => 'newassets/2026-2027 CRUISE/cruise-services-card.jpg',
+    ]);
+
+    $migration->up();
+    expect($photos())->toBe([
+        'Passport Assistance' => 'images/services/passport.jpg', 'Travel Services' => 'images/services/travel.jpg',
+        'Local Tour Services' => 'images/services/local-tours.jpg', 'Cruise Services' => 'images/services/cruise.jpg',
+    ]);
+    foreach ($photos() as $photo) {
+        expect(is_file(public_path($photo)))->toBeTrue($photo);
+    }
+    // The homepage shows each through its resized copy.
+    $this->get('/')->assertOk()->assertSee(WebImage::url('images/services/cruise.jpg'), false)->assertSee(WebImage::url('images/services/travel.jpg'), false);
 });
