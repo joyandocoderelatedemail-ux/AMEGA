@@ -1,6 +1,6 @@
 @php
     /**
-     * One core service's analytics (App\Services\CoreServiceReport::detail), shown when its card is clicked: what it
+     * One service desk's analytics (App\Services\CoreServiceReport::detail), shown when its card is clicked: what it
      * earned, its chart over the period, where its files stand, what they were for, and the latest ones.
      *
      * @var array<string, mixed> $service

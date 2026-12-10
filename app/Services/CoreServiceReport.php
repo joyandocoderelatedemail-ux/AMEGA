@@ -24,7 +24,9 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * The admin dashboard's analytics, one core service at a time: the eight services the website offers.
+ * The admin dashboard's analytics, one service desk at a time: the six desks of the Services menu, in its order.
+ * The Visa Assistance desk includes its passport and US citizenship files; cruise packages booked at Ticketing count
+ * under Cruise Services.
  *
  * Revenue is the money clients have paid, on the day it was received, less refunds; cancelled files and quotations are
  * left out. It is kept per currency (pesos and US dollars are never added together). Money put on a file before payments
@@ -39,16 +41,14 @@ use Illuminate\Support\Collection;
  */
 class CoreServiceReport
 {
-    /** Each core service: its name on the website, its icon, the page that opens it, and what one of its files is called. */
+    /** Each service desk, as the Services menu names it: its icon, the page that opens it, and what one of its files is called. */
     public const SERVICES = [
-        'travel' => ['label' => 'Travel Services', 'icon' => 'plane', 'page' => 'ticketing', 'unit' => 'booking', 'about' => 'Flights and tour packages'],
-        'local_tours' => ['label' => 'Local Tour Services', 'icon' => 'map-pin', 'page' => 'local_tours', 'unit' => 'booking', 'about' => 'Tours around Pampanga and nearby'],
+        'ticketing' => ['label' => 'Ticketing System', 'icon' => 'ticket', 'page' => 'ticketing', 'unit' => 'booking', 'about' => 'Flights and tour packages'],
+        'immigration' => ['label' => 'Immigration Counter', 'icon' => 'stamp', 'page' => 'immigration', 'unit' => 'transaction', 'about' => 'Visa extensions and BI cases'],
+        'visa' => ['label' => 'Visa Assistance', 'icon' => 'globe', 'page' => 'visa_assistance', 'unit' => 'file', 'about' => 'Non-Immigrant, E-Visa, passports and US citizenship'],
+        'srrv' => ['label' => 'SRRV Desk', 'icon' => 'landmark', 'page' => 'srrv', 'unit' => 'file', 'about' => 'SRRV applications, renewals and requests'],
+        'local_tours' => ['label' => 'Local Tours', 'icon' => 'map', 'page' => 'local_tours', 'unit' => 'booking', 'about' => 'Tours around Pampanga and nearby'],
         'cruise' => ['label' => 'Cruise Services', 'icon' => 'ship', 'page' => 'cruise_services', 'unit' => 'booking', 'about' => 'Cruise packages and the cruise desk'],
-        'visa' => ['label' => 'Visa Assistance', 'icon' => 'stamp', 'page' => 'visa_assistance', 'unit' => 'file', 'about' => 'Non-Immigrant and E-Visa'],
-        'passport' => ['label' => 'Passport Assistance', 'icon' => 'book-user', 'page' => 'visa_assistance', 'unit' => 'file', 'about' => 'Philippine and foreign passports'],
-        'immigration' => ['label' => 'Immigration Services', 'icon' => 'shield-check', 'page' => 'immigration', 'unit' => 'transaction', 'about' => 'Visa extensions and BI cases'],
-        'srrv' => ['label' => 'PRA - Retirement Visa', 'icon' => 'award', 'page' => 'srrv', 'unit' => 'file', 'about' => 'SRRV applications, renewals and requests'],
-        'documentation' => ['label' => 'Documentation Services', 'icon' => 'file-text', 'page' => 'visa_assistance', 'unit' => 'file', 'about' => 'US citizenship claims'],
     ];
 
     /** A range up to this many days is charted day by day; longer ones by month. */
@@ -272,14 +272,12 @@ class CoreServiceReport
     private function files(string $key): Collection
     {
         return $this->files[$key] ??= match ($key) {
-            'travel' => $this->tickets(cruise: false),
+            'ticketing' => $this->tickets(cruise: false),
             'local_tours' => $this->localTours(),
             'cruise' => $this->tickets(cruise: true)->concat($this->cruiseDesk())->values(),
-            'visa' => $this->visaFiles(['visit_visa', 'e_visa']),
-            'passport' => $this->visaFiles(['passporting']),
+            'visa' => $this->visaFiles(['visit_visa', 'e_visa', 'passporting', 'citizenship']),
             'immigration' => $this->immigration(),
             'srrv' => $this->srrv(),
-            'documentation' => $this->visaFiles(['citizenship']),
         };
     }
 

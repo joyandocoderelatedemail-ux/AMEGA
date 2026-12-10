@@ -40,13 +40,13 @@
 
     @include('admin.partials._date-range', ['range' => $range, 'action' => route('admin.dashboard'), 'keep' => request()->only('service', 'staff', 'staff_role')])
 
-    {{-- The core services: what each earned in the period. Clicking one shows its own analytics below. --}}
+    {{-- The six service desks: what each earned in the period. Clicking one shows its own analytics below. --}}
     <section aria-labelledby="services-heading">
         <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-            <h2 id="services-heading" class="{{ $title }}">Core Services</h2>
+            <h2 id="services-heading" class="{{ $title }}">Service Desks</h2>
             <p class="text-xs text-slate-500">Total revenue received from clients{{ auth()->user()->isAdmin() ? '' : ', on the files you can see' }} &middot; click a service for its analytics</p>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             @foreach ($services as $item)
                 @php $isOpen = ($service['key'] ?? null) === $item['key']; $extra = collect($item['revenue'])->except('PHP'); @endphp
                 <a href="{{ route('admin.dashboard', ['service' => $item['key']] + request()->only('range', 'from', 'to')) }}#service-analytics" data-service="{{ $item['key'] }}" @if ($isOpen) aria-current="true" @endif

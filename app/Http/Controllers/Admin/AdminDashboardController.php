@@ -16,7 +16,7 @@ class AdminDashboardController extends Controller
     /**
      * Display the main administrator dashboard overview.
      *
-     * A card per core service with its revenue; ?service= opens that service's own analytics in place of the rest of
+     * A card per service desk with its revenue; ?service= opens that service's own analytics in place of the rest of
      * the page. Every figure is derived from the database and limited to the date range picked at the top of the page
      * (all time by default). Where there is no data the honest answer is zero: the dashboard renders an empty state
      * rather than a plausible-looking placeholder.

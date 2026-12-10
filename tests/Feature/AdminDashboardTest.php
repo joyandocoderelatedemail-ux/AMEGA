@@ -37,7 +37,7 @@ test('admin dashboard renders the analytics suite without legacy tables or quick
 
     $response->assertStatus(200);
     $response->assertDontSee('Quick Management');
-    $response->assertSee('Core Services', false);
+    $response->assertSee('Service Desks', false);
     $response->assertSee('Recent Bookings', false);
     // Inquiries and notifications are not repeated on the dashboard: the bell and Contents > Inquiries have them.
     $response->assertDontSee('Recent Inquiries', false);
@@ -58,7 +58,7 @@ test('admin dashboard shows empty states rather than invented figures when there
     }
 
     $response->assertSee('No bookings yet', false);
-    $this->get(route('admin.dashboard', ['service' => 'travel']))->assertSee('Nothing in the last six months', false);
+    $this->get(route('admin.dashboard', ['service' => 'ticketing']))->assertSee('Nothing in the last six months', false);
 });
 
 test('authenticated agent staff can access admin dashboard', function () {

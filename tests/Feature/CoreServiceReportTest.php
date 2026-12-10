@@ -79,11 +79,13 @@ test('the dashboard shows the eight core services, each opening its own analytic
     $admin = User::factory()->create(['role' => 'admin']);
 
     $page = $this->actingAs($admin)->get('/admin/dashboard')->assertOk()
-        ->assertSeeInOrder(['Travel Services', 'Local Tour Services', 'Cruise Services', 'Visa Assistance', 'Passport Assistance', 'Immigration Services', 'PRA - Retirement Visa', 'Documentation Services'])
+        ->assertSee('Service Desks')
+        ->assertSeeInOrder(['Ticketing System', 'Immigration Counter', 'Visa Assistance', 'SRRV Desk', 'Local Tours', 'Cruise Services'])
+        ->assertDontSee('Passport Assistance')->assertDontSee('Documentation Services')
         // The old figures and sections are gone.
         ->assertDontSee('Department Reports')->assertDontSee('Booking Volume')->assertDontSee('Booking Pipeline')->assertDontSee('Booked Value')->assertDontSee('Total Bookings')
         ->assertSee('Recent Bookings')->assertSee('Expiring Client Documents');
-    expect($page->viewData('services'))->toHaveCount(8)->and($page->viewData('service'))->toBeNull();
+    expect($page->viewData('services'))->toHaveCount(6)->and($page->viewData('service'))->toBeNull();
 
     // Each opens with no data, and shows only that service.
     foreach (array_column($page->viewData('services'), 'key') as $key) {
@@ -103,10 +105,10 @@ test('travel revenue is what clients paid, without quotations, cancelled tickets
     reportTicket($admin, ['is_quotation' => true, 'total_amount' => 99000]);
     reportTicket($admin, ['package_type' => 'with_package', 'travel_package_id' => $cruise->id, 'amount_paid' => 2500]);
 
-    expect(serviceCard($admin, 'travel'))->revenue->toBe(['PHP' => 6000.0])->files->toBe(3)
+    expect(serviceCard($admin, 'ticketing'))->revenue->toBe(['PHP' => 6000.0])->files->toBe(3)
         ->and(serviceCard($admin, 'cruise'))->revenue->toBe(['PHP' => 2500.0])->files->toBe(1);
 
-    $travel = $this->get(route('admin.dashboard', ['service' => 'travel']))->assertOk()->assertSee('₱6,000')->viewData('service');
+    $travel = $this->get(route('admin.dashboard', ['service' => 'ticketing']))->assertOk()->assertSee('₱6,000')->viewData('service');
     expect($travel['outstanding'])->toBe(['PHP' => 4000.0])
         ->and($travel['states'])->toBe(['open' => 1, 'done' => 1, 'cancelled' => 1])
         ->and($travel['payments'])->toBe(['paid' => 1, 'partial' => 1, 'unpaid' => 0])
@@ -135,7 +137,7 @@ test('money counts on the day it was received, and once', function () {
     expect($trend)->toHaveCount(7)->and(array_sum(array_column($trend, 'PHP')))->toBe(2000.0);
 });
 
-test('the visa desk is three core services, and dollars are kept apart from pesos', function () {
+test('the Visa Assistance desk adds its passport and citizenship files, and dollars are kept apart from pesos', function () {
     $admin = User::factory()->create(['role' => 'admin']);
 
     reportVisa($admin, ['status' => 'released', 'amount_paid' => 8000]);
@@ -145,12 +147,11 @@ test('the visa desk is three core services, and dollars are kept apart from peso
     reportVisa($admin, ['service_type' => 'passporting', 'passport_type' => 'foreign', 'amount_paid' => 1200]);
     reportVisa($admin, ['service_type' => 'citizenship', 'purpose' => 'crba', 'amount_paid' => 700]);
 
-    expect(serviceCard($admin, 'visa'))->revenue->toBe(['PHP' => 11000.0, 'USD' => 50.0])->files->toBe(4)
-        ->and(serviceCard($admin, 'passport')['revenue'])->toBe(['PHP' => 1200.0])
-        ->and(serviceCard($admin, 'documentation')['revenue'])->toBe(['PHP' => 700.0]);
+    expect(serviceCard($admin, 'visa'))->revenue->toBe(['PHP' => 12900.0, 'USD' => 50.0])->files->toBe(6);
     $this->get(route('admin.dashboard'))->assertSee('+ US$50');
-    $this->get(route('admin.dashboard', ['service' => 'visa']))->assertSee('₱11,000 + US$50')->assertSee('E-Visa · Vietnam');
-    $this->get(route('admin.dashboard', ['service' => 'passport']))->assertSee('Foreign passport')->assertDontSee('E-Visa · Vietnam');
+    $visa = $this->get(route('admin.dashboard', ['service' => 'visa']))->assertSee('₱12,900 + US$50')
+        ->assertSee('E-Visa · Vietnam')->assertSee('Foreign passport')->viewData('service');
+    expect(collect($visa['breakdown'])->pluck('revenue', 'label')->get('Foreign passport'))->toBe(['PHP' => 1200.0]);
 });
 
 test('srrv adds applications and renewals, each payment once in its own currency', function () {
@@ -193,8 +194,8 @@ test('agents only see the services they can open, counting their own files', fun
     reportVisa($admin, ['amount_paid' => 8000]);
 
     $page = $this->actingAs($agent)->get('/admin/dashboard')->assertOk();
-    expect(array_column($page->viewData('services'), 'key'))->toBe(['travel', 'cruise'])
-        ->and(serviceCard($agent, 'travel'))->revenue->toBe(['PHP' => 700.0])->files->toBe(2);
+    expect(array_column($page->viewData('services'), 'key'))->toBe(['ticketing', 'cruise'])
+        ->and(serviceCard($agent, 'ticketing'))->revenue->toBe(['PHP' => 700.0])->files->toBe(2);
     // A service they cannot open stays closed.
     $this->get(route('admin.dashboard', ['service' => 'visa']))->assertOk()->assertDontSee('data-service-analytics', false);
 });
