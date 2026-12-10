@@ -36,15 +36,15 @@
 @endphp
 
 @section('content')
-{{-- Amounts are blurred until Unhide is clicked, so they are not read over a shoulder by accident. The choice is kept in
-     this browser until Hide is clicked. --}}
+{{-- Amounts are blurred until Unhide is clicked, so they are not read over a shoulder by accident. Every time the
+     dashboard opens (a reload, a date range, another desk's analytics) they start hidden again. --}}
 <style>
     .money-hidden .money-blur { filter: blur(7px); user-select: none; }
     .money-blur { transition: filter .15s ease; }
 </style>
 <div class="money-hidden space-y-5 sm:space-y-6" data-money-root
-     x-data="{ shown: localStorage.getItem('amega.dashboard.amounts') === 'shown',
-               toggle() { this.shown = ! this.shown; localStorage.setItem('amega.dashboard.amounts', this.shown ? 'shown' : 'hidden') } }"
+     x-init="localStorage.removeItem('amega.dashboard.amounts')"
+     x-data="{ shown: false, toggle() { this.shown = ! this.shown } }"
      :class="{ 'money-hidden': ! shown }">
 
     @include('admin.partials._date-range', ['range' => $range, 'action' => route('admin.dashboard'), 'keep' => request()->only('service', 'staff', 'staff_role')])
