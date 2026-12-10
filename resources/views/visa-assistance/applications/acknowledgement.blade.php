@@ -7,8 +7,19 @@
     $documentName = fn (string $type) => ucwords(str_replace('_', ' ', $type));
     // An "other" document says what it is.
     // An E-Visa document is named by the agent.
-    $documentLabel = fn ($document) => $application->isEVisa() && filled($document->remarks) ? $document->remarks : $documentName($document->document_type).($document->document_type === 'other' && filled($document->remarks) ? ' ('.$document->remarks.')' : '');
-    $byApplicant = $application->documents->groupBy(fn ($document) => $document->visa_applicant_id ?? 0);
+    // A file for an additional-document request carries the request's own name.
+    $documentLabel = fn ($document) => ($application->isEVisa() || str_starts_with((string) $document->checklist_item, 'request:')) && filled($document->remarks) ? $document->remarks : $documentName($document->document_type).($document->document_type === 'other' && filled($document->remarks) ? ' ('.$document->remarks.')' : '');
+    // Files for an additional-document request are listed with that request, under its own heading, not here.
+    $isRequestFile = fn ($document) => str_starts_with((string) $document->checklist_item, 'request:');
+    $byApplicant = $application->documents->reject($isRequestFile)->groupBy(fn ($document) => $document->visa_applicant_id ?? 0);
+    // The Additional Documents requests, grouped by the day they were requested: "Additional requirements requested on …".
+    $requestFiles = $application->documents->filter($isRequestFile)->groupBy(fn ($document) => (int) substr($document->checklist_item, 8));
+    $additional = collect($application->additional_requests ?? [])
+        ->map(fn (array $asked, int $index) => $asked + ['index' => $index])
+        ->groupBy(fn (array $asked) => \Illuminate\Support\Carbon::parse($asked['requested_at'])->format('F j, Y'));
+    // Each kind of document once, with how many files of it were filed: "Passport Scan (10 files)".
+    $counted = fn ($documents) => $documents->countBy(fn ($document) => $documentLabel($document))
+        ->map(fn (int $count, string $label) => $label.' ('.$count.' '.($count === 1 ? 'file' : 'files').')')->values();
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -76,7 +87,7 @@
         @forelse ($application->applicants as $applicant)
             <tr>
                 <th>{{ $applicant->full_name }}</th>
-                <td>{{ $byApplicant->get($applicant->id, collect())->map(fn ($document) => $documentLabel($document))->unique()->implode(', ') ?: 'None' }}</td>
+                <td>{!! $counted($byApplicant->get($applicant->id, collect()))->map(fn ($line) => e($line))->implode('<br>') ?: 'None' !!}</td>
             </tr>
         @empty
             <tr><th>Applicants</th><td>None on file</td></tr>
@@ -84,10 +95,31 @@
         @if ($byApplicant->has(0))
             <tr>
                 <th>Documents</th>
-                <td>{{ $byApplicant->get(0)->map(fn ($document) => $documentLabel($document))->unique()->implode(', ') }}</td>
+                <td>{!! $counted($byApplicant->get(0))->map(fn ($line) => e($line))->implode('<br>') !!}</td>
             </tr>
         @endif
     </table>
+
+    @foreach ($additional as $day => $asked)
+        <div class="section">Additional requirements requested on {{ $day }}</div>
+        <table>
+            @foreach ($asked as $item)
+                @php $files = $requestFiles->get($item['index'], collect())->count(); @endphp
+                <tr>
+                    <th>{{ $item['label'] }}</th>
+                    <td>
+                        @if ($files > 0)
+                            Received{{ ! empty($item['received_at']) ? ' '.\Illuminate\Support\Carbon::parse($item['received_at'])->format('F j, Y') : '' }} ({{ $files }} {{ $files === 1 ? 'file' : 'files' }})
+                        @elseif (! empty($item['received_at']))
+                            Received {{ \Illuminate\Support\Carbon::parse($item['received_at'])->format('F j, Y') }} (no copy filed)
+                        @else
+                            Not yet received
+                        @endif
+                    </td>
+                </tr>
+            @endforeach
+        </table>
+    @endforeach
 
     <p class="note">Prepared by: <strong>{{ auth()->user()?->name }}</strong></p>
 

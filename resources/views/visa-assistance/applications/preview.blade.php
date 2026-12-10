@@ -71,16 +71,9 @@
         </div>
 
         @if ($isAdmin && $application->isAwaitingApproval())
-            <form x-show="mode === 'approve'" style="display: none" method="POST" action="{{ route('admin.visa-approvals.approve', ['file', $application->id]) }}" class="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 border border-slate-200 px-4 py-2.5">
+            {{-- The costing is edited in the Payment card below; its fields belong to this form. --}}
+            <form id="approve-file-{{ $application->id }}" x-show="mode === 'approve'" style="display: none" method="POST" action="{{ route('admin.visa-approvals.approve', ['file', $application->id]) }}" class="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 border border-slate-200 px-4 py-2.5">
                 @csrf
-                @include('admin.desk-approvals._costing', ['costing' => [
-                    'rows' => $application->costingRows(),
-                    'currency' => $application->currency,
-                    'paid' => (float) $application->amount_paid,
-                    'group' => $application->isEVisaGroup() ? $application->feeHeadcount() : null,
-                    'signed' => $application->agreement_signed_at !== null,
-                    'payout' => $application->flowRule('pays_visa_fee') && $application->visa_paid_out_at === null,
-                ]])
                 <label class="flex items-center gap-2 text-xs font-semibold">
                     <input type="checkbox" name="admin_acknowledged" value="1" class="w-4 h-4 rounded">
                     I reviewed the details and they are correct.
@@ -194,10 +187,21 @@
         <!-- Fees -->
         <div class="{{ $card }}">
             <h2 class="font-heading text-sm font-extrabold text-dark mb-4">Payment</h2>
+            @if ($isAdmin && $application->isAwaitingApproval())
+                {{-- Waiting for the admin: the card itself takes Add Costing Details, saved with the Approve at the top. --}}
+                @include('admin.desk-approvals._costing', ['card' => true, 'formId' => 'approve-file-'.$application->id, 'costing' => [
+                    'rows' => $application->costingRows(),
+                    'currency' => $application->currency,
+                    'paid' => (float) $application->amount_paid,
+                    'group' => $application->isEVisaGroup() ? $application->feeHeadcount() : null,
+                    'signed' => $application->agreement_signed_at !== null,
+                    'payout' => $application->flowRule('pays_visa_fee') && $application->visa_paid_out_at === null,
+                ]])
+            @else
             <dl class="space-y-2 text-xs">
                 @if ($application->costLines->isNotEmpty())
                     @foreach ($application->costLines as $line)
-                        <div class="flex justify-between gap-3"><dt class="text-dark/60">{{ $line->description }}@if ($line->remarks)<span class="block text-[11px] text-dark/40">{{ $line->remarks }}</span>@endif</dt><dd class="font-semibold text-dark whitespace-nowrap">{{ $money($line->amount) }}</dd></div>
+                        <div class="flex justify-between gap-3"><dt class="text-dark/60">{{ $line->description }}@if ($line->remarks)<span class="block text-[11px] text-dark/40">{{ $line->remarks }}</span>@endif @foreach ($line->parts ?? [] as $part)<span class="block pl-3 text-[11px] text-dark/50">&ndash; {{ $part['description'] }} {{ number_format((float) $part['amount'], 2) }}</span>@endforeach</dt><dd class="font-semibold text-dark whitespace-nowrap">{{ $money($line->amount) }}</dd></div>
                     @endforeach
                 @else
                 @foreach (['Service fee' => $application->service_fee, 'Visa fee' => $application->visa_fee, 'Rush fee' => $application->rush_fee, 'Insurance' => $application->insurance_fee, 'e-Travel' => $application->etravel_fee] as $name => $amount)
@@ -210,6 +214,7 @@
                 <div class="flex justify-between"><dt class="text-dark/60">Paid</dt><dd class="font-semibold text-emerald-700">{{ $money($application->amount_paid) }}</dd></div>
                 <div class="flex justify-between"><dt class="text-dark/60">Balance</dt><dd class="font-semibold {{ $application->outstandingBalance() > 0 ? 'text-rose-600' : 'text-emerald-700' }}">{{ $money($application->outstandingBalance()) }}</dd></div>
             </dl>
+            @endif
             <p class="mt-4 text-[11px] text-dark/50">Once approved, the cashier takes the payment.</p>
         </div>
     </div>

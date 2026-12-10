@@ -217,22 +217,24 @@
             <div class="mt-4">
                 <p class="{{ $label }}">Signed agreement (scan of every page)</p>
                 @foreach ($signedPages as $page)
-                    <p class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                    <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
                         <i data-lucide="file-check" class="w-4 h-4 text-emerald-600"></i>
                         <span class="font-semibold text-dark/60">Page {{ $loop->iteration }}</span>
                         <a href="{{ route('visa.documents.download', [$page, 'inline' => 1]) }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">{{ $page->original_name }}</a>
                         <span class="text-dark/50">uploaded {{ $page->created_at?->format('M d, Y g:i A') }}</span>
-                    </p>
+                        @include('visa-assistance.applications._remove-document', ['document' => $page, 'locked' => $application->isReleasedLocked()])
+                    </div>
                 @endforeach
-                <form method="POST" action="{{ route('visa.documents.store', $application) }}" enctype="multipart/form-data" class="m-0 flex flex-wrap items-center gap-2">
+                <form method="POST" action="{{ route('visa.documents.store', $application) }}" enctype="multipart/form-data" data-multi-upload class="m-0 flex flex-wrap items-center gap-2">
                     @csrf
                     <input type="hidden" name="document_type" value="signed_agreement">
                     <label for="signed-agreement-files" class="sr-only">Scans of the signed agreement, every page</label>
-                    <input id="signed-agreement-files" type="file" name="files[]" multiple required accept=".jpg,.jpeg,.png,.webp,.pdf"
+                    <input id="signed-agreement-files" type="file" name="files[]" multiple data-files required accept=".jpg,.jpeg,.png,.webp,.pdf"
                            class="text-xs text-dark/70 file:mr-3 file:px-3 file:py-2 file:rounded-xl file:border-0 file:bg-gray-100 file:text-dark/70 file:font-bold file:text-xs">
                     <button type="submit" class="{{ $secondary }}"><i data-lucide="upload" class="w-4 h-4"></i> {{ $signedPages->isNotEmpty() ? 'Upload more pages' : 'Upload pages' }}</button>
+                    <p data-upload-status hidden></p>
                 </form>
-                <p class="mt-1 text-[11px] text-dark/50">Select all the pages at once (hold Ctrl to pick several), or one PDF of the whole agreement. Up to 20 files, 10 MB each.</p>
+                <p class="mt-1 text-[11px] text-dark/50">Select all the pages at once (hold Ctrl or Shift to pick several), or one PDF of the whole agreement. Up to 10 MB each.</p>
                 @error('files') <p class="mt-1 text-[11px] text-rose-600">{{ $message }}</p> @enderror
                 @error('files.*') <p class="mt-1 text-[11px] text-rose-600">{{ $message }}</p> @enderror
             </div>
@@ -631,7 +633,7 @@
                     <span>{{ $taskLabel }}</span>
                 </label>
             @endforeach
-            <button type="submit" class="{{ $secondary }} mt-1"><i data-lucide="list-checks" class="w-4 h-4"></i> Save ticks</button>
+            <button type="submit" class="{{ $secondary }} mt-1"><i data-lucide="list-checks" class="w-4 h-4"></i> Save</button>
         </form>
     @endif
 

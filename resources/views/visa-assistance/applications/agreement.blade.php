@@ -163,6 +163,13 @@
                             <td></td><td></td>
                             <td class="num">{{ $peso((float) $line->amount) }}</td>
                         </tr>
+                        {{-- The Service Fee's breakdown: each part under it, its amount in the Fee column. --}}
+                        @foreach ($line->parts ?? [] as $part)
+                            <tr>
+                                <td style="padding-left: 22px;">&ndash; {{ $part['description'] }}</td>
+                                <td class="num">{{ $peso((float) $part['amount']) }}</td><td></td><td></td>
+                            </tr>
+                        @endforeach
                     @endforeach
                 @else
                     {{-- What this client availed: the amounts are the file's own, so they add up to the total below. --}}

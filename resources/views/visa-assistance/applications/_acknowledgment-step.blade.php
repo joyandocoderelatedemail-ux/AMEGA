@@ -24,20 +24,23 @@
     <div class="mt-4">
         <p class="{{ $label }}">Signed copy (scan)</p>
         @foreach ($signedScans as $scan)
-            <p class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+            <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
                 <i data-lucide="file-check" class="w-4 h-4 text-emerald-600"></i>
                 <a href="{{ route('visa.documents.download', [$scan, 'inline' => 1]) }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">{{ $scan->original_name }}</a>
                 <span class="text-dark/50">uploaded {{ $scan->created_at?->format('M d, Y g:i A') }}</span>
-            </p>
+                @include('visa-assistance.applications._remove-document', ['document' => $scan, 'locked' => $application->isReleasedLocked()])
+            </div>
         @endforeach
-        <form method="POST" action="{{ route('visa.documents.store', $application) }}" enctype="multipart/form-data" class="m-0 flex flex-wrap items-center gap-2">
+        <form method="POST" action="{{ route('visa.documents.store', $application) }}" enctype="multipart/form-data" data-multi-upload class="m-0 flex flex-wrap items-center gap-2">
             @csrf
             <input type="hidden" name="document_type" value="signed_acknowledgement">
-            <label for="signed-acknowledgement-file" class="sr-only">Scan of the signed acknowledgment</label>
-            <input id="signed-acknowledgement-file" type="file" name="file" required accept=".jpg,.jpeg,.png,.webp,.pdf"
+            <label for="signed-acknowledgement-file" class="sr-only">Scans of the signed acknowledgment, every page</label>
+            <input id="signed-acknowledgement-file" type="file" name="files[]" multiple data-files required accept=".jpg,.jpeg,.png,.webp,.pdf"
                    class="text-xs text-dark/70 file:mr-3 file:px-3 file:py-2 file:rounded-xl file:border-0 file:bg-gray-100 file:text-dark/70 file:font-bold file:text-xs">
-            <button type="submit" class="{{ $secondary }}"><i data-lucide="upload" class="w-4 h-4"></i> {{ $signedScans->isNotEmpty() ? 'Upload another' : 'Upload scan' }}</button>
+            <button type="submit" class="{{ $secondary }}"><i data-lucide="upload" class="w-4 h-4"></i> {{ $signedScans->isNotEmpty() ? 'Upload more' : 'Upload scan' }}</button>
+            <p data-upload-status hidden></p>
         </form>
+        <p class="mt-1 text-[11px] text-dark/50">One scan or every page at once (hold Ctrl or Shift). Up to 10 MB each.</p>
         @error('file') <p class="mt-1 text-[11px] text-rose-600">{{ $message }}</p> @enderror
     </div>
 </div>

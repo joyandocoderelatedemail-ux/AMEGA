@@ -5,7 +5,7 @@
         <ul class="px-4 py-2 divide-y divide-gray-100">
             @foreach ($application->costLines as $line)
                 <li class="py-1.5 flex items-start justify-between gap-3 text-xs">
-                    <span class="text-dark/70">{{ $line->description }}@if ($line->remarks)<span class="block text-[11px] text-dark/45">{{ $line->remarks }}</span>@endif</span>
+                    <span class="text-dark/70">{{ $line->description }}@if ($line->remarks)<span class="block text-[11px] text-dark/45">{{ $line->remarks }}</span>@endif @foreach ($line->parts ?? [] as $part)<span class="block pl-3 text-[11px] text-dark/50">&ndash; {{ $part['description'] }} {{ number_format((float) $part['amount'], 2) }}</span>@endforeach</span>
                     <span class="font-semibold text-dark whitespace-nowrap">{{ number_format((float) $line->amount, 2) }}</span>
                 </li>
             @endforeach

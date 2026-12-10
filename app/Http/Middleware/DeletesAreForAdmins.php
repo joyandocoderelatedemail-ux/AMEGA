@@ -26,6 +26,7 @@ class DeletesAreForAdmins
         'visa.applicants.destroy',
         'visa.pending.destroy',
         'visa.documents.destroy',
+        'visa.documents.destroy-many',
         'srrv.pending.destroy',
         'srrv.pra.documents.destroy',
         'srrv.renewals.documents.destroy',

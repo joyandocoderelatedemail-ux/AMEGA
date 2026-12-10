@@ -353,6 +353,8 @@ Route::middleware(['auth', 'visa'])->prefix('visa-assistance')->name('visa.')->g
     Route::post('/applications/{application}/visa-payout/paid', [VisaApplicationController::class, 'recordPayout'])->middleware('throttle:30,1')->name('applications.visa-payout.record');
     Route::get('/documents/{document}/download', [VisaApplicationController::class, 'downloadDocument'])->name('documents.download');
     Route::delete('/documents/{document}', [VisaApplicationController::class, 'destroyDocument'])->name('documents.destroy');
+    // Several at once: the ticked rows of the Document Checklist (a batch picked by mistake).
+    Route::delete('/applications/{application}/documents', [VisaApplicationController::class, 'destroyDocuments'])->name('documents.destroy-many');
 });
 
 // SRRV Desk (Protected by Auth & SRRV Middleware)

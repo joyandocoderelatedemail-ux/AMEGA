@@ -61,8 +61,8 @@ test('the approve form offers Add Costing Details, starting from the service and
     expect($file->approval_status)->toBe('pending');
 
     expect($file->costingRows())->toBe([
-        ['id' => null, 'fee_key' => 'service_fee', 'description' => 'Service Fee', 'amount' => 5000.0, 'remarks' => ''],
-        ['id' => null, 'fee_key' => 'visa_fee', 'description' => 'Visa Fee', 'amount' => 5000.0, 'remarks' => ''],
+        ['id' => null, 'fee_key' => 'service_fee', 'description' => 'Service Fee', 'amount' => 5000.0, 'remarks' => '', 'parts' => []],
+        ['id' => null, 'fee_key' => 'visa_fee', 'description' => 'Visa Fee', 'amount' => 5000.0, 'remarks' => '', 'parts' => []],
     ]);
 
     $this->actingAs($this->admin)->get(route('admin.visa-approvals.index'))->assertOk()->assertSee('Add Costing Details')->assertSee('Costing details');
@@ -352,4 +352,74 @@ test('where AMEGA pays the visa fee, the Visa Fee line is marked and cannot be e
     approveWithCosting($this, $this->admin, $file, costingLines($file, [1 => ['amount' => 7000]]))->assertSessionHasErrors('costing');
     approveWithCosting($this, $this->admin, $file, costingLines($file, [0 => ['amount' => 4000]]))->assertSessionHas('success');
     expect((float) $file->fresh()->total_amount)->toBe(10500.0);
+});
+
+test('on the preview the costing sits in the Payment card and is sent with the Approve at the top', function () {
+    $file = costedEVisa($this->agent);
+
+    $page = $this->actingAs($this->admin)->get(route('visa.applications.show', [$file, 'preview' => 1]))->assertOk()
+        ->assertSee('id="approve-file-'.$file->id.'"', false)->assertSee('Add Costing Details')->getContent();
+    // The card's fields belong to the Approve form, which holds no costing of its own.
+    expect(substr_count($page, 'form="approve-file-'.$file->id.'"'))->toBeGreaterThanOrEqual(6)
+        ->and(substr_count($page, 'data-costing'))->toBe(1);
+
+    // The agent's preview shows the card as before, with nothing to edit.
+    $this->actingAs($this->agent)->get(route('visa.applications.show', [$file, 'preview' => 1]))->assertOk()->assertDontSee('Add Costing Details');
+});
+
+test('the Service Fee can be broken down: its parts set the fee and print under it', function () {
+    $file = costedEVisa($this->agent, signed: false);
+
+    // The amount sent for the fee is ignored: its parts make it.
+    approveWithCosting($this, $this->admin, $file, costingLines($file, [0 => ['amount' => 1, 'parts' => [
+        ['description' => 'Processing', 'amount' => 3000],
+        ['description' => 'Documentation', 'amount' => 1500],
+        ['description' => 'Courier', 'amount' => 1000],
+    ]]]))->assertSessionHasNoErrors()->assertSessionHas('success');
+
+    $file->refresh();
+    $fee = $file->costLines->firstWhere('fee_key', 'service_fee');
+    expect((float) $fee->amount)->toBe(5500.0)->and((float) $file->service_fee)->toBe(5500.0)->and((float) $file->total_amount)->toBe(10500.0)
+        ->and($fee->parts)->toBe([['description' => 'Processing', 'amount' => 3000], ['description' => 'Documentation', 'amount' => 1500], ['description' => 'Courier', 'amount' => 1000]]);
+    expect(ActivityLog::where('action', 'COSTING')->latest('id')->value('description'))->toContain('breakdown: Processing 3,000.00, Documentation 1,500.00, Courier 1,000.00');
+
+    $this->actingAs($this->agent)->get(route('visa.applications.agreement', $file))->assertOk()
+        ->assertSeeInOrder(['Service Fee', 'PhP 5,500.00', 'Processing', 'PhP 3,000.00', 'Documentation', 'PhP 1,500.00', 'Courier', 'PhP 1,000.00', 'Visa Fee']);
+    $this->get(route('visa.applications.show', $file))->assertSee('Processing 3,000.00');
+});
+
+test('only the Service Fee takes a breakdown, each part needs a name, and moving money between parts after signing clears the signature', function () {
+    $file = costedEVisa($this->agent);
+
+    approveWithCosting($this, $this->admin, $file, costingLines($file, [0 => ['parts' => [['description' => '', 'amount' => 100]]]]))
+        ->assertSessionHasErrors('costing.0.parts.0.description');
+
+    // Parts sent on the Visa Fee are ignored.
+    approveWithCosting($this, $this->admin, $file, costingLines($file, [
+        0 => ['parts' => [['description' => 'Processing', 'amount' => 4000], ['description' => 'Courier', 'amount' => 1000]]],
+        1 => ['parts' => [['description' => 'Embassy', 'amount' => 1]]],
+    ]))->assertSessionHas('success');
+    $file->refresh();
+    expect($file->costLines->firstWhere('fee_key', 'visa_fee')->parts)->toBeNull()
+        ->and((float) $file->visa_fee)->toBe(5000.0)
+        // Same 5,000 fee, but the client signed one Service Fee line: the parts are new amounts on the agreement.
+        ->and($file->agreement_resign_needed)->toBeTrue();
+});
+
+test('an agent changing the Service Fee drops a breakdown that no longer adds up', function () {
+    $file = costedEVisa($this->agent);
+    approveWithCosting($this, $this->admin, $file, costingLines($file, [0 => ['parts' => [['description' => 'Processing', 'amount' => 4000], ['description' => 'Courier', 'amount' => 1000]]]]));
+
+    $file->refresh();
+    $file->forceFill(['service_fee' => 6000])->save();
+    $file->syncCostLines();
+
+    $fee = $file->fresh()->costLines->firstWhere('fee_key', 'service_fee');
+    expect((float) $fee->amount)->toBe(6000.0)->and($fee->parts)->toBeNull();
+});
+
+test('the editor offers a Breakdown on the Service Fee line', function () {
+    $file = costedEVisa($this->agent);
+    $this->actingAs($this->admin)->get(route('visa.applications.show', [$file, 'preview' => 1]))->assertOk()
+        ->assertSee('+ Breakdown')->assertSee('+ Add part')->assertSee('[parts][${p}][amount]', false);
 });

@@ -16,6 +16,9 @@ class Costing
 {
     public const MAX_LINES = 30;
 
+    /** The most parts the main fee (the Service Fee) can be broken down into. */
+    public const MAX_PARTS = 20;
+
     /**
      * Validation for the costing lines sent with an approval.
      *
@@ -30,6 +33,10 @@ class Costing
             'costing.*.description' => ['required', 'string', 'max:150'],
             'costing.*.amount' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
             'costing.*.remarks' => ['nullable', 'string', 'max:500'],
+            // The Service Fee's breakdown: its parts add up to it.
+            'costing.*.parts' => ['nullable', 'array', 'max:'.self::MAX_PARTS],
+            'costing.*.parts.*.description' => ['required', 'string', 'max:150'],
+            'costing.*.parts.*.amount' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
         ];
     }
 
@@ -41,6 +48,10 @@ class Costing
             'costing.*.amount.required' => 'Every costing line needs an amount (0 is allowed).',
             'costing.*.amount.min' => 'A costing amount cannot be negative.',
             'costing.max' => 'A file can have up to '.self::MAX_LINES.' costing lines.',
+            'costing.*.parts.*.description.required' => 'Every part of the Service Fee breakdown needs a description.',
+            'costing.*.parts.*.amount.required' => 'Every part of the Service Fee breakdown needs an amount (0 is allowed).',
+            'costing.*.parts.*.amount.min' => 'A breakdown amount cannot be negative.',
+            'costing.*.parts.max' => 'The Service Fee can be broken down into up to '.self::MAX_PARTS.' parts.',
         ];
     }
 
@@ -49,7 +60,7 @@ class Costing
      * listed (with the second, the two main fees); the others only when they hold an amount.
      *
      * @param  array<string, string>  $feeColumns  column => label
-     * @return list<array{id: ?int, fee_key: ?string, description: string, amount: float, remarks: string}>
+     * @return list<array{id: ?int, fee_key: ?string, description: string, amount: float, remarks: string, parts: list<array{description: string, amount: float}>}>
      */
     public static function rows(Model $file, array $feeColumns): array
     {
@@ -61,6 +72,7 @@ class Costing
                 'description' => $line->description,
                 'amount' => (float) $line->amount,
                 'remarks' => (string) $line->remarks,
+                'parts' => self::cleanParts($line->parts ?? []),
             ])->values()->all();
         }
 
@@ -69,7 +81,7 @@ class Costing
         foreach ($feeColumns as $column => $label) {
             $amount = (float) $file->getAttribute($column);
             if ($amount > 0 || in_array($column, $main, true)) {
-                $rows[] = ['id' => null, 'fee_key' => $column, 'description' => $label, 'amount' => $amount, 'remarks' => ''];
+                $rows[] = ['id' => null, 'fee_key' => $column, 'description' => $label, 'amount' => $amount, 'remarks' => '', 'parts' => []];
             }
         }
 
@@ -101,19 +113,22 @@ class Costing
                 $seenKeys[] = $key;
             }
             $id = in_array((int) ($row['id'] ?? 0), $savedIds, true) ? (int) $row['id'] : null;
+            // Only the main fee (the Service Fee) is broken down; its parts set its amount.
+            $parts = $key !== null && $key === array_key_first($feeColumns) ? self::cleanParts($row['parts'] ?? []) : [];
             $after[] = [
                 'id' => $id,
                 'fee_key' => $key,
                 'description' => trim((string) $row['description']),
-                'amount' => round((float) $row['amount'], 2),
+                'amount' => $parts !== [] ? round(array_sum(array_column($parts, 'amount')), 2) : round((float) $row['amount'], 2),
                 'remarks' => trim((string) ($row['remarks'] ?? '')),
+                'parts' => $parts,
             ];
         }
 
         // A fee column left off the list is kept at 0, so the file's own fees still add up to the total.
         foreach (array_slice(array_keys($feeColumns), 0, 2) as $column) {
             if (! in_array($column, $seenKeys, true)) {
-                $after[] = ['id' => null, 'fee_key' => $column, 'description' => $feeColumns[$column], 'amount' => 0.0, 'remarks' => ''];
+                $after[] = ['id' => null, 'fee_key' => $column, 'description' => $feeColumns[$column], 'amount' => 0.0, 'remarks' => '', 'parts' => []];
                 $seenKeys[] = $column;
             }
         }
@@ -126,7 +141,7 @@ class Costing
         }
 
         $amountsChanged = self::amounts($before) != self::amounts($after);
-        $strip = fn (array $rows): array => array_map(fn (array $row): array => [$row['fee_key'], $row['description'], $row['amount'], $row['remarks']], $rows);
+        $strip = fn (array $rows): array => array_map(fn (array $row): array => [$row['fee_key'], $row['description'], $row['amount'], $row['remarks'], $row['parts']], $rows);
         $changed = $strip($before) !== $strip($after);
 
         if (! $changed) {
@@ -140,6 +155,7 @@ class Costing
                 'description' => $row['description'],
                 'amount' => $row['amount'],
                 'remarks' => $row['remarks'] !== '' ? $row['remarks'] : null,
+                'parts' => $row['parts'] !== [] ? $row['parts'] : null,
                 'position' => $position,
                 'created_by' => $by->id,
             ]);
@@ -180,7 +196,8 @@ class Costing
             $amount = round((float) $file->getAttribute($column), 2);
             $line = $lines->firstWhere('fee_key', $column);
             if ($line !== null && abs((float) $line->amount - $amount) > 0.004) {
-                $line->update(['amount' => $amount]);
+                // A breakdown no longer adds up to the new fee, so it is dropped.
+                $line->update(['amount' => $amount, 'parts' => null]);
             } elseif ($line === null && $amount > 0) {
                 $lines->push($file->costLines()->create([
                     'fee_key' => $column, 'description' => $label, 'amount' => $amount,
@@ -207,7 +224,9 @@ class Costing
             if ($amount == 0.0) {
                 continue; // a ₱0 line adds or takes away nothing the client pays
             }
-            $amounts[$row['id'] ? 'id:'.$row['id'] : ($row['fee_key'] ? 'fee:'.$row['fee_key'] : 'new:'.$index)] = $amount;
+            // A breakdown's part amounts print on the agreement too, so moving money between parts counts.
+            $parts = array_map(fn (array $part): string => number_format((float) $part['amount'], 2, '.', ''), $row['parts'] ?? []);
+            $amounts[$row['id'] ? 'id:'.$row['id'] : ($row['fee_key'] ? 'fee:'.$row['fee_key'] : 'new:'.$index)] = number_format($amount, 2, '.', '').($parts ? '|'.implode(',', $parts) : '');
         }
         ksort($amounts);
 
@@ -237,9 +256,10 @@ class Costing
             unset($old[$key]);
             if ($was === null) {
                 $log[] = "added {$row['description']} {$money($row['amount'])}";
-            } elseif ($was['amount'] != $row['amount'] || $was['description'] !== $row['description'] || $was['remarks'] !== $row['remarks']) {
+            } elseif ($was['amount'] != $row['amount'] || $was['description'] !== $row['description'] || $was['remarks'] !== $row['remarks'] || ($was['parts'] ?? []) != $row['parts']) {
                 $log[] = "{$was['description']} {$money($was['amount'])} → ".($was['description'] !== $row['description'] ? "{$row['description']} " : '').$money($row['amount'])
-                    .($was['remarks'] !== $row['remarks'] ? ' (remarks changed)' : '');
+                    .($was['remarks'] !== $row['remarks'] ? ' (remarks changed)' : '')
+                    .(($was['parts'] ?? []) != $row['parts'] ? ($row['parts'] ? ' (breakdown: '.implode(', ', array_map(fn (array $part): string => $part['description'].' '.$money($part['amount']), $row['parts'])).')' : ' (breakdown removed)') : '');
             }
         }
         foreach ($old as $row) {
@@ -247,5 +267,19 @@ class Costing
         }
 
         return $log;
+    }
+
+    /**
+     * A breakdown as kept: each part's description trimmed and amount rounded, empty parts left out.
+     *
+     * @param  array<int, mixed>  $parts
+     * @return list<array{description: string, amount: float}>
+     */
+    private static function cleanParts(array $parts): array
+    {
+        return array_values(array_filter(array_map(fn ($part): array => [
+            'description' => trim((string) ($part['description'] ?? '')),
+            'amount' => round((float) ($part['amount'] ?? 0), 2),
+        ], array_filter($parts, 'is_array')), fn (array $part): bool => $part['description'] !== ''));
     }
 }

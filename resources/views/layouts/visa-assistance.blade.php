@@ -181,6 +181,7 @@
         document.addEventListener('alpine:initialized', () => window.lucide && window.lucide.createIcons());
     </script>
     @include('partials._inline-validation')
+    @include('visa-assistance.partials._multi-upload')
     @include('layouts.session-ended')
 </body>
 </html>

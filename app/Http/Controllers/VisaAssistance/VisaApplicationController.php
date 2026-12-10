@@ -1329,6 +1329,38 @@ class VisaApplicationController extends Controller
     }
 
     /**
+     * Remove the documents ticked on the Document Checklist, with their stored files. Only this file's documents are
+     * touched; one log line names them all.
+     */
+    public function destroyDocuments(Request $request, VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+
+        $ids = $request->validate(
+            ['documents' => ['required', 'array', 'max:500'], 'documents.*' => ['integer']],
+            ['documents.required' => 'Tick the documents to remove first.'],
+        )['documents'];
+
+        $documents = $application->documents()->whereKey($ids)->get();
+        if ($documents->isEmpty()) {
+            return back()->with('error', 'None of those documents are on this file.');
+        }
+
+        foreach ($documents as $document) {
+            DocumentStorage::disk()->delete($document->file_path);
+            $document->delete();
+        }
+
+        $count = $documents->count();
+        ActivityLogger::log('Visa Assistance', 'DELETE_DOCUMENT', "Removed {$count} ".($count === 1 ? 'document' : 'documents')." from {$application->reference}: "
+            .$documents->map(fn (VisaApplicationDocument $document) => $document->original_name ?: basename($document->file_path))->implode(', '));
+
+        return back()->with('success', $count === 1 ? 'Document removed.' : "{$count} documents removed.");
+    }
+
+    /**
      * A filed document as the Receiving Documents screen shows it.
      *
      * @return array{id: int, name: string, size: string, url: string, delete_url: string}
@@ -1827,12 +1859,28 @@ class VisaApplicationController extends Controller
     }
 
     /**
-     * File a document against a counter file or one of its applicants.
+     * File a document against a counter file or one of its applicants. The document forms send many files one per
+     * request (visa-assistance.partials._multi-upload) and read the JSON answer; without JavaScript they post up to
+     * 20 at once and are redirected back.
      */
-    public function storeDocument(Request $request, VisaApplication $application): RedirectResponse
+    public function storeDocument(Request $request, VisaApplication $application): RedirectResponse|JsonResponse
     {
-        if ($locked = $this->releasedRefusal($application)) {
+        if ($locked = $this->releasedRefusal($application, true)) {
             return $locked;
+        }
+
+        // A file for one of the Additional Documents requests: named after the request, which it marks received.
+        $forRequest = null;
+        if ($request->filled('request_index')) {
+            $index = (int) $request->input('request_index');
+            $asked = $application->additional_requests[$index] ?? null;
+            if ($asked === null) {
+                return $request->expectsJson()
+                    ? response()->json(['message' => 'That document request was not found.'], 422)
+                    : back()->with('error', 'That document request was not found.');
+            }
+            $forRequest = $index;
+            $request->merge(['document_type' => 'other', 'remarks' => $asked['label']]);
         }
 
         // An E-Visa has no list of documents: the agent types what each one is.
@@ -1852,6 +1900,9 @@ class VisaApplicationController extends Controller
             'files.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
         ], [
             'file.required_without' => 'Choose a file to upload.',
+            'file.mimes' => 'Each file must be a JPG, PNG, WEBP or PDF.',
+            'file.max' => 'Each file must be 10 MB or smaller.',
+            'file.uploaded' => 'The file did not reach the server (it may be over 10 MB).',
             'files.required_without' => 'Choose the pages to upload.',
             'files.max' => 'Upload at most 20 pages at a time.',
             'files.*.mimes' => 'Each page must be a JPG, PNG, WEBP or PDF.',
@@ -1860,7 +1911,9 @@ class VisaApplicationController extends Controller
 
         $applicantId = $validated['visa_applicant_id'] ?? null;
         if ($applicantId && ! $application->applicants()->whereKey($applicantId)->exists()) {
-            return back()->with('error', 'That applicant does not belong to this file.');
+            return $request->expectsJson()
+                ? response()->json(['message' => 'That applicant does not belong to this file.'], 422)
+                : back()->with('error', 'That applicant does not belong to this file.');
         }
 
         $files = $request->hasFile('files') ? $request->file('files') : [$request->file('file')];
@@ -1872,6 +1925,7 @@ class VisaApplicationController extends Controller
                 'document_type' => $validated['document_type'],
                 // An "other" document, or one named by hand, says what it is.
                 'remarks' => $typed || $validated['document_type'] === 'other' ? ($validated['remarks'] ?? null) : null,
+                'checklist_item' => $forRequest !== null ? 'request:'.$forRequest : null,
                 'file_path' => $file->store($folder, DocumentStorage::diskName()),
                 'original_name' => $file->getClientOriginalName(),
                 'file_size' => $file->getSize(),
@@ -1880,8 +1934,18 @@ class VisaApplicationController extends Controller
             ]);
         }
 
+        if ($forRequest !== null && empty($application->additional_requests[$forRequest]['received_at'])) {
+            $requests = $application->additional_requests;
+            $requests[$forRequest]['received_at'] = now()->toIso8601String();
+            $application->update(['additional_requests' => $requests]);
+        }
+
         $count = count($files);
         ActivityLogger::log('Visa Assistance', 'UPLOAD_DOCUMENT', "Filed {$count} {$validated['document_type']} ".($count === 1 ? 'document' : 'files')." on {$application->reference}");
+
+        if ($request->expectsJson()) {
+            return response()->json(['filed' => $count]);
+        }
 
         return back()->with('success', $count === 1 ? 'Document filed.' : "{$count} files filed.");
     }
