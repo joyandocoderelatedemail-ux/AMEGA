@@ -206,7 +206,9 @@ test('the dashboard amounts start blurred, with a button to unhide them', functi
 
     $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk()
         ->assertSee('class="money-hidden', false)->assertSee('data-money-toggle', false)->assertSee('Unhide amounts')->assertSee('Hide amounts')
-        ->assertSee('<span class="money-blur block text-[28px]', false);
+        ->assertSee('<span class="money-blur block text-[28px]', false)
+        // Unhide must remove the class the page starts with: the object form of :class does, a string does not.
+        ->assertSee(":class=\"{ 'money-hidden': ! shown }\"", false);
 
     // The analytics page blurs its money too, but not its counts.
     $page = $this->get(route('admin.dashboard', ['service' => 'visa']))->assertOk()->getContent();

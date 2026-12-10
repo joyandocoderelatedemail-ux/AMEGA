@@ -45,7 +45,7 @@
 <div class="money-hidden space-y-5 sm:space-y-6" data-money-root
      x-data="{ shown: localStorage.getItem('amega.dashboard.amounts') === 'shown',
                toggle() { this.shown = ! this.shown; localStorage.setItem('amega.dashboard.amounts', this.shown ? 'shown' : 'hidden') } }"
-     :class="shown ? '' : 'money-hidden'">
+     :class="{ 'money-hidden': ! shown }">
 
     @include('admin.partials._date-range', ['range' => $range, 'action' => route('admin.dashboard'), 'keep' => request()->only('service', 'staff', 'staff_role')])
 
