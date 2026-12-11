@@ -195,9 +195,9 @@
             <div class="lg:sticky lg:top-28 space-y-6">
                 <div class="bg-white rounded-3xl p-7 border border-gray-100 shadow-xl space-y-5">
                     <div class="text-center border-b border-gray-100 pb-5">
-                        <span class="text-xs font-bold uppercase tracking-wider text-primary">Instant Booking Request</span>
+                        <span class="text-xs font-bold uppercase tracking-wider text-primary">{{ config('website.online_booking') ? 'Instant Booking Request' : 'Online Booking' }}</span>
                         <h3 class="font-heading text-2xl font-bold text-dark mt-1">Book This Tour</h3>
-                        <p class="text-xs text-dark/50 mt-1">Submit your details for official confirmation</p>
+                        <p class="text-xs text-dark/50 mt-1">{{ config('website.online_booking') ? 'Submit your details for official confirmation' : 'Coming soon' }}</p>
                     </div>
 
                     @if(session('success'))
@@ -206,6 +206,14 @@
                         </div>
                     @endif
 
+                    @unless (config('website.online_booking'))
+                        {{-- Online booking is not open yet (config website.online_booking): nothing here is sent. --}}
+                        <p class="text-xs text-dark/60 text-center leading-relaxed">Online booking for this tour is coming soon. To book now, call or email us:<br><span class="font-bold text-dark">{{ config('website.booking_contact') }}</span></p>
+                        <button type="button" disabled aria-disabled="true"
+                                class="w-full py-4 px-6 rounded-full bg-gray-200 text-gray-500 font-heading font-extrabold text-sm cursor-not-allowed flex items-center justify-center gap-2">
+                            <span>Coming soon</span>
+                        </button>
+                    @else
                     <form method="POST" action="{{ route('bookings.store') }}" class="space-y-4">
                         @csrf
                         @include('partials.spam-trap')
@@ -272,6 +280,7 @@
                         </button>
                         <p class="text-[11px] text-dark/50 text-center">We use your details only for this booking. See our <a href="{{ route('privacy') }}" class="text-primary font-semibold hover:underline">Privacy Policy</a>.</p>
                     </form>
+                    @endunless
                 </div>
             </div>
         </div>

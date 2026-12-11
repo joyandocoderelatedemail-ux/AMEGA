@@ -15,6 +15,11 @@ class BookingController extends Controller
      */
     public function store(Request $request)
     {
+        // Online booking is not open yet (config website.online_booking): nothing is booked.
+        if (! config('website.online_booking')) {
+            return back()->with('error', 'Online booking is coming soon. To book now, call or email us: '.config('website.booking_contact'));
+        }
+
         $validated = $request->validate([
             'travel_package_id' => 'required|exists:travel_packages,id',
             'customer_name' => 'required|string|max:255',
