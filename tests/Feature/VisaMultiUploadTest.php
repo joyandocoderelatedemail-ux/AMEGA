@@ -26,7 +26,7 @@ function uploadFile(User $agent, string $service = 'visit_visa'): VisaApplicatio
     $payload = $service === 'visit_visa'
         ? ['service_type' => 'visit_visa', 'client_name' => 'Rosa Diaz', 'client_email' => 'rosa@example.com', 'destination_country' => 'Japan', 'has_inviter' => 0, 'purpose' => 'tourist', 'processing_speed' => 'regular', 'service_fee' => 3500]
             + (($sheet = VisaWorksheets::resolve('Japan', null, 'tourist')) ? ['form_'.$sheet => ['phone' => '0917 000 0000']] : [])
-        : ['service_type' => $service, 'client_name' => 'Rosa Diaz', 'client_email' => 'rosa@example.com', 'destination_country' => 'Vietnam', 'applicant_type' => 'individual', 'passport_type' => 'local'];
+        : ['service_type' => $service, 'client_name' => 'Rosa Diaz', 'client_email' => 'rosa@example.com', 'destination_country' => 'Cambodia', 'applicant_type' => 'individual', 'passport_type' => 'local'];
     test()->actingAs($agent)->post(route('visa.applications.store'), $payload)->assertSessionHasNoErrors();
 
     return VisaApplication::latest('id')->firstOrFail();

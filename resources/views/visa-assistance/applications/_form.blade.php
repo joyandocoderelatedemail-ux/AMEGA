@@ -278,6 +278,36 @@
             </select>
             <p class="text-[10px] text-dark/45 mt-1">Same steps either way. Priced per applicant; back in 1-3 days.</p>
         </div>
+
+        {{-- The destination's guide (config/evisa_countries.php): its visa type and entry, kept on the file. --}}
+        @if (($app->service_type ?? null) === 'e_visa' && ($guide = \App\Models\VisaApplication::eVisaGuideFor($app->destination_country ?? null)))
+            <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="evisa_type" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">{{ $app->destination_country }} visa type *</label>
+                    <select id="evisa_type" name="purpose" required
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                        <option value="">Choose the visa type</option>
+                        @foreach ($guide['visa_types'] as $value => $text)
+                            <option value="{{ $value }}" @selected(old('purpose', $app->purpose) === $value)>{{ $text }}</option>
+                        @endforeach
+                    </select>
+                    @error('purpose') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </div>
+                @if (! empty($guide['entries']))
+                    <div>
+                        <label for="evisa_entry" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Entry *</label>
+                        <select id="evisa_entry" name="entry_type" required
+                                class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                            <option value="">Single or multiple</option>
+                            @foreach (\App\Models\VisaApplication::ENTRY_TYPES as $value => $text)
+                                <option value="{{ $value }}" @selected(old('entry_type', $app->entry_type) === $value)>{{ $text }}</option>
+                            @endforeach
+                        </select>
+                        @error('entry_type') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                    </div>
+                @endif
+            </div>
+        @endif
     </div>
 
     <!-- Passporting -->

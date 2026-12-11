@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Notification;
 function costedEVisa(User $agent, bool $signed = true, array $store = []): VisaApplication
 {
     test()->actingAs($agent)->post(route('visa.applications.store'), $store + [
-        'service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Vietnam',
+        'service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Cambodia',
         'applicant_type' => 'individual',
     ])->assertSessionHasNoErrors();
     $file = VisaApplication::latest('id')->firstOrFail();
@@ -222,7 +222,7 @@ test('the approvals list shows the costing only on files waiting for approval', 
 
 test('a group E-Visa keeps the admin\'s costing when its applicants change, and the agent is warned', function () {
     $this->actingAs($this->agent)->post(route('visa.applications.store'), [
-        'service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Vietnam',
+        'service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Cambodia',
         'applicant_type' => 'group', 'members' => [['first_name' => 'Ana', 'last_name' => 'Reyes']],
     ])->assertSessionHasNoErrors();
     $file = VisaApplication::latest('id')->firstOrFail();

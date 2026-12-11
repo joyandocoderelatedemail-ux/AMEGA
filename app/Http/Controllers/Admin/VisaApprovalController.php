@@ -320,7 +320,7 @@ class VisaApprovalController extends Controller
             'reference' => $file->reference,
             'label' => $label,
             'client' => $file->client_name,
-            'detail' => $file->destination_country,
+            'detail' => collect([$file->destination_country, $file->eVisaTypeLabel()])->filter()->implode(' · '),
             'summary' => (float) $file->total_amount > 0
                 ? ($file->isEVisaGroup() ? 'Group of '.$file->feeHeadcount().' · ' : '').'fee '.$money($file->total_amount).' · paid '.$money($file->amount_paid).' · balance '.$money($file->outstandingBalance())
                 : null,

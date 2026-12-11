@@ -241,6 +241,7 @@ class VisaApplication extends Model
         'client_phone',
         'destination_country',
         'purpose',
+        'entry_type',
         'checklist_key',
         'checklist_progress',
         'requires_appearance',
@@ -706,6 +707,11 @@ class VisaApplication extends Model
      */
     public function missingDocuments(): array
     {
+        // An E-Visa destination with a guide (config/evisa_countries.php) has its own checklist.
+        if ($this->eVisaGuide()) {
+            return array_values(array_map(fn (array $row) => $row['label'], array_filter($this->eVisaChecklist(), fn (array $row) => ! $row['done'])));
+        }
+
         $documents = $this->documents;
         $missing = [];
 
@@ -815,9 +821,16 @@ class VisaApplication extends Model
             'drafting' => match (true) {
                 $this->encoded_at === null => 'Tick "Details encoded on official website" once the details are entered on the site.',
                 blank($this->portal_reference) && $this->draftedForms()->isEmpty() => 'Enter the reference number the site gave, or upload a copy of what was submitted.',
+                // E-Visa: the visa fee paid on the website is recorded, with its receipt.
+                $this->isEVisa() && (float) $this->visa_fee > 0 && $this->visa_paid_out_at === null => 'Record the visa fee paid online (amount, reference and receipt).',
                 default => null,
             },
-            'result' => filled($this->result) ? null : 'Record the application result.',
+            'result' => match (true) {
+                blank($this->result) => 'Record the application result.',
+                // E-Visa: an approved e-visa is kept on the file before it is released.
+                $this->isEVisa() && $this->result === 'approved' && ! $this->documents->contains('document_type', 'visa_scan') => 'Upload the approved e-visa.',
+                default => null,
+            },
             default => null,
         };
     }
@@ -1240,6 +1253,67 @@ class VisaApplication extends Model
     public function isGroupPackage(): bool
     {
         return $this->applicant_type === 'group';
+    }
+
+    /** Single or multiple entry, for an E-Visa whose destination asks (config/evisa_countries.php 'entries'). */
+    public const ENTRY_TYPES = ['single' => 'Single entry', 'multiple' => 'Multiple entry'];
+
+    /**
+     * The E-Visa guide of this file's destination (config/evisa_countries.php): visa types, entries, eligibility, the
+     * documents of Step 3, and the website, details and processing time of Step 4. Null for any other destination.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function eVisaGuide(): ?array
+    {
+        if (! $this->isEVisa() || blank($this->destination_country)) {
+            return null;
+        }
+
+        return self::eVisaGuideFor($this->destination_country);
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function eVisaGuideFor(?string $country): ?array
+    {
+        $guide = $country ? (config('evisa_countries') ?? [])[$country] ?? null : null;
+
+        return is_array($guide) ? $guide : null;
+    }
+
+    /** "Tourist E-Visa (DL), up to 90 days · Single entry", or null when the file has no guided visa type. */
+    public function eVisaTypeLabel(): ?string
+    {
+        $guide = $this->eVisaGuide();
+        $type = $guide['visa_types'][$this->purpose] ?? null;
+        if ($type === null) {
+            return null;
+        }
+
+        return $type.(! empty($guide['entries']) && isset(self::ENTRY_TYPES[$this->entry_type]) ? ' · '.self::ENTRY_TYPES[$this->entry_type] : '');
+    }
+
+    /**
+     * Step 3's checklist for a guided E-Visa: each document with its uploaded files, whether it was ticked as received
+     * on paper, and whether it is done (uploaded or ticked).
+     *
+     * @return list<array{key: string, label: string, files: Collection<int, VisaApplicationDocument>, ticked: bool, done: bool}>
+     */
+    public function eVisaChecklist(): array
+    {
+        $guide = $this->eVisaGuide();
+        if ($guide === null) {
+            return [];
+        }
+
+        $ticked = (array) (($this->checklist_progress ?? [])['evisa'] ?? []);
+
+        return collect($guide['documents'] ?? [])->map(function (string $label, string $key) use ($ticked): array {
+            $files = $this->documents->where('checklist_item', 'evisa:'.$key)->values();
+            $isTicked = in_array($key, $ticked, true);
+
+            return ['key' => $key, 'label' => $label, 'files' => $files, 'ticked' => $isTicked, 'done' => $isTicked || $files->isNotEmpty()];
+        })->values()->all();
     }
 
     /** An E-Visa for a group: its applicants are listed at Step 2, its fees are per person, its documents per applicant. */

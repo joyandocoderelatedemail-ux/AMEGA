@@ -34,6 +34,9 @@
                 @if($application->service_type === 'visit_visa' && ! $application->needsAppearance())
                     <span class="inline-flex px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-700 text-[10px] font-bold uppercase tracking-wider">No appearance</span>
                 @endif
+                @if ($evisaType = $application->eVisaTypeLabel())
+                    <span class="inline-flex px-2.5 py-1 rounded-lg bg-navy-50 text-navy-700 text-[10px] font-bold uppercase tracking-wider">{{ $evisaType }}</span>
+                @endif
                 @if($application->service_type === 'e_visa' && $application->isGroupPackage())
                     <span class="inline-flex px-2.5 py-1 rounded-lg bg-accent/20 text-accent-deep text-[10px] font-bold uppercase tracking-wider">Group package</span>
                 @endif

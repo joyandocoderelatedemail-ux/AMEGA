@@ -355,6 +355,10 @@ class VisaApplicationController extends Controller
         $destinationCountry = $serviceType === 'citizenship' ? 'USA' : ($validated['destination_country'] ?? null);
         $processingSpeed = $validated['processing_speed'] ?? 'regular';
         [$checklistKey, $purpose] = $serviceType === 'visit_visa' ? $this->visaType($validated) : [null, $serviceType === 'citizenship' ? $validated['claim_type'] : null];
+        $entryType = null;
+        if ($serviceType === 'e_visa') {
+            [$purpose, $entryType] = $this->eVisaType($validated, $destinationCountry);
+        }
 
         // The destination's draft form (the country's application form, see VisaWorksheets): filled in on this
         // same page before the file can be sent to the admin, not left for later. A destination with no form
@@ -399,6 +403,7 @@ class VisaApplicationController extends Controller
             'client_phone' => $validated['client_phone'] ?? null,
             'destination_country' => $destinationCountry,
             'purpose' => $purpose,
+            'entry_type' => $entryType,
             'checklist_key' => $checklistKey,
             'visa_duration_days' => $serviceType === 'visit_visa' ? $this->visaDuration($validated) : null,
             'has_inviter' => $serviceType === 'visit_visa' ? $this->hasInviter($validated) : null,
@@ -645,6 +650,10 @@ class VisaApplicationController extends Controller
         $destinationCountry = $application->service_type === 'citizenship' ? 'USA' : ($validated['destination_country'] ?? null);
         $processingSpeed = $validated['processing_speed'] ?? 'regular';
         [$checklistKey, $purpose] = $application->service_type === 'visit_visa' ? $this->visaType($validated) : [null, $application->service_type === 'citizenship' ? ($validated['claim_type'] ?? $application->purpose) : null];
+        $entryType = $application->entry_type;
+        if ($application->isEVisa()) {
+            [$purpose, $entryType] = $this->eVisaType($validated, $destinationCountry ?: $application->destination_country, $application);
+        }
 
         $rushFee = ($application->usesSteps() && $processingSpeed === 'rush')
             ? VisaPricingTier::amountFor('visit_visa', 'Rush')
@@ -663,6 +672,7 @@ class VisaApplicationController extends Controller
             'applicant_type' => $validated['applicant_type'] ?? $application->applicant_type,
             'destination_country' => $destinationCountry,
             'purpose' => $purpose ?? $application->purpose,
+            'entry_type' => $entryType,
             'checklist_key' => $application->usesSteps() ? $checklistKey : $application->checklist_key,
             'visa_duration_days' => $application->service_type === 'visit_visa' ? $this->visaDuration($validated) : $application->visa_duration_days,
             'has_inviter' => $application->service_type === 'visit_visa' ? $this->hasInviter($validated) : $application->has_inviter,
@@ -982,6 +992,39 @@ class VisaApplicationController extends Controller
     }
 
     /**
+     * An E-Visa's visa type and entry: required, from the destination's guide (config/evisa_countries.php), for a
+     * destination that has one; any other destination keeps none. An edit that sends neither keeps what the file has.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array{0: ?string, 1: ?string}
+     *
+     * @throws ValidationException
+     */
+    private function eVisaType(array $validated, ?string $country, ?VisaApplication $existing = null): array
+    {
+        $guide = VisaApplication::eVisaGuideFor($country);
+        if ($guide === null) {
+            return [null, null];
+        }
+
+        $type = $validated['purpose'] ?? $existing?->purpose;
+        $entry = ! empty($guide['entries']) ? ($validated['entry_type'] ?? $existing?->entry_type) : null;
+
+        $errors = [];
+        if (! isset($guide['visa_types'][$type])) {
+            $errors['purpose'] = "Choose the {$country} visa type.";
+        }
+        if (! empty($guide['entries']) && ! isset(VisaApplication::ENTRY_TYPES[$entry])) {
+            $errors['entry_type'] = 'Choose single or multiple entry.';
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return [$type, $entry];
+    }
+
+    /**
      * The visa type a Non-Immigrant file follows: a checklist variant of its destination
      * (which also sets the purpose), or a plain purpose where the destination has none.
      *
@@ -1083,6 +1126,54 @@ class VisaApplicationController extends Controller
         ActivityLogger::log('Visa Assistance', 'PAYOUT_RECORDED', "Paid the visa fee of {$application->currency} ".number_format((float) $application->visa_payout_amount, 2)." on {$application->reference} (ref. {$validated['visa_payout_reference']}), recorded by {$request->user()->name}");
 
         return back()->with('success', 'Visa fee payment recorded. The application can now be submitted.');
+    }
+
+    /**
+     * E-Visa Step 4: the visa fee AMEGA paid on the e-visa website: amount, date, reference and the receipt. Kept in the
+     * file's visa fee payment fields; recorded once.
+     */
+    public function recordEVisaFee(Request $request, VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+
+        if (! $application->isEVisa() || ! in_array($application->status, ['drafting', 'result'], true)) {
+            return back()->with('error', 'The e-visa fee is recorded at Encoding on the Site.');
+        }
+        if ($application->visa_paid_out_at !== null) {
+            return back()->with('error', 'The visa fee payment is already recorded.');
+        }
+
+        $validated = $request->validate([
+            'visa_payout_amount' => ['required', 'numeric', 'min:0.01', 'max:99999999.99'],
+            'visa_paid_out_at' => ['required', 'date', 'before_or_equal:today'],
+            'visa_payout_reference' => ['required', 'string', 'max:100'],
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+        ], [
+            'visa_paid_out_at.before_or_equal' => 'Record the payment once it is made: the date cannot be in the future.',
+            'visa_payout_reference.required' => 'Enter the reference number of the payment.',
+            'receipt.required' => 'Upload the receipt of the visa fee payment.',
+        ]);
+
+        $receipt = $request->file('receipt');
+        $application->documents()->create([
+            'document_type' => 'visa_fee_receipt',
+            'file_path' => $receipt->store("visa/{$application->reference}", DocumentStorage::diskName()),
+            'original_name' => $receipt->getClientOriginalName(),
+            'file_size' => $receipt->getSize(),
+            'mime_type' => $receipt->getClientMimeType(),
+            'status' => 'uploaded',
+        ]);
+        $application->forceFill([
+            'visa_payout_amount' => round((float) $validated['visa_payout_amount'], 2),
+            'visa_paid_out_at' => $validated['visa_paid_out_at'],
+            'visa_payout_reference' => $validated['visa_payout_reference'],
+        ])->save();
+
+        ActivityLogger::log('Visa Assistance', 'PAYOUT_RECORDED', "Paid the e-visa fee of {$application->currency} ".number_format((float) $validated['visa_payout_amount'], 2)." online on {$application->reference} (ref. {$validated['visa_payout_reference']}), recorded by {$request->user()->name}");
+
+        return back()->with('success', 'Visa fee payment recorded.');
     }
 
     /** The visa duration, for a destination priced by it (config/visa_flows.php): required, and one it offers. */
@@ -1395,6 +1486,33 @@ class VisaApplicationController extends Controller
         ActivityLogger::log('Visa Assistance', 'DOCUMENT_REQUEST', "Requested '{$validated['label']}' on {$application->reference}");
 
         return back()->with('success', 'Additional document requested.');
+    }
+
+    /**
+     * A guided E-Visa's Step 3 document (config/evisa_countries.php) handed over on paper with nothing to upload: tick
+     * it as received, or untick it.
+     */
+    public function toggleEVisaDocument(Request $request, VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+
+        $item = (string) $request->validate(['item' => ['required', 'string', 'max:40']])['item'];
+        $label = $application->eVisaGuide()['documents'][$item] ?? null;
+        if ($label === null) {
+            return back()->with('error', 'That document is not on this file\'s checklist.');
+        }
+
+        $progress = $application->checklist_progress ?? [];
+        $ticked = (array) ($progress['evisa'] ?? []);
+        $received = ! in_array($item, $ticked, true);
+        $progress['evisa'] = $received ? array_values([...$ticked, $item]) : array_values(array_diff($ticked, [$item]));
+        $application->forceFill(['checklist_progress' => $progress])->save();
+
+        ActivityLogger::log('Visa Assistance', 'CHECKLIST', ($received ? 'Ticked' : 'Unticked')." '{$label}' as received on {$application->reference}");
+
+        return back()->with('success', $received ? "{$label}: marked received." : "{$label}: unmarked.");
     }
 
     /**
@@ -1883,6 +2001,19 @@ class VisaApplicationController extends Controller
             $request->merge(['document_type' => 'other', 'remarks' => $asked['label']]);
         }
 
+        // A file for one of a guided E-Visa's Step 3 documents (config/evisa_countries.php): named after it.
+        $evisaItem = null;
+        if ($request->filled('evisa_item')) {
+            $evisaItem = (string) $request->input('evisa_item');
+            $itemLabel = $application->eVisaGuide()['documents'][$evisaItem] ?? null;
+            if ($itemLabel === null) {
+                return $request->expectsJson()
+                    ? response()->json(['message' => 'That document is not on this file\'s checklist.'], 422)
+                    : back()->with('error', 'That document is not on this file\'s checklist.');
+            }
+            $request->merge(['document_name' => $itemLabel]);
+        }
+
         // An E-Visa has no list of documents: the agent types what each one is.
         $typed = $application->isEVisa() && $request->has('document_name');
         if ($typed) {
@@ -1925,7 +2056,7 @@ class VisaApplicationController extends Controller
                 'document_type' => $validated['document_type'],
                 // An "other" document, or one named by hand, says what it is.
                 'remarks' => $typed || $validated['document_type'] === 'other' ? ($validated['remarks'] ?? null) : null,
-                'checklist_item' => $forRequest !== null ? 'request:'.$forRequest : null,
+                'checklist_item' => $forRequest !== null ? 'request:'.$forRequest : ($evisaItem !== null ? 'evisa:'.$evisaItem : null),
                 'file_path' => $file->store($folder, DocumentStorage::diskName()),
                 'original_name' => $file->getClientOriginalName(),
                 'file_size' => $file->getSize(),
@@ -2012,6 +2143,9 @@ class VisaApplicationController extends Controller
             $rules['destination_country'] = request()->routeIs('visa.applications.store')
                 ? ['required', 'string', Rule::in(Countries::all())]
                 : ['nullable', 'string', 'max:255'];
+            // A destination with a guide (config/evisa_countries.php) asks for its visa type and entry: see eVisaType().
+            $rules['purpose'] = ['nullable', 'string', 'max:50'];
+            $rules['entry_type'] = ['nullable', 'in:'.implode(',', array_keys(VisaApplication::ENTRY_TYPES))];
         }
 
         if ($serviceType === 'visit_visa') {

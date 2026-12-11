@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Storage;
 function groupEVisa(User $officer, array $members = [['first_name' => 'Ana', 'last_name' => 'Reyes', 'passport_number' => 'P111'], ['first_name' => 'Ben', 'last_name' => 'Cruz']]): VisaApplication
 {
     test()->actingAs($officer)->post(route('visa.applications.store'), [
-        'service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Vietnam',
+        'service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Cambodia',
         'applicant_type' => 'group', 'members' => $members,
     ])->assertSessionHasNoErrors();
 
@@ -38,9 +38,9 @@ test('Step 1 takes Individual or Group, with the other applicants of a group', f
         ->and($file->applicants()->orderBy('applicant_number')->get()->map->full_name->all())->toBe(['Jane Tan', 'Ana Reyes', 'Ben Cruz']);
 
     // A member needs a name; members sent with an individual file are ignored.
-    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'No Name', 'destination_country' => 'Vietnam', 'applicant_type' => 'group', 'members' => [['first_name' => 'Ana', 'last_name' => '']]])
+    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'No Name', 'destination_country' => 'Cambodia', 'applicant_type' => 'group', 'members' => [['first_name' => 'Ana', 'last_name' => '']]])
         ->assertSessionHasErrors('members.0.last_name');
-    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'Solo', 'destination_country' => 'Vietnam', 'applicant_type' => 'individual', 'members' => [['first_name' => 'Ana', 'last_name' => 'Reyes']]]);
+    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'Solo', 'destination_country' => 'Cambodia', 'applicant_type' => 'individual', 'members' => [['first_name' => 'Ana', 'last_name' => 'Reyes']]]);
     expect(VisaApplication::where('client_name', 'Solo')->sole()->applicants()->count())->toBe(1);
 });
 
@@ -73,7 +73,7 @@ test('a group of one is not sent, and Edit changes the type without sending the 
     $this->post(route('visa.applications.send-to-admin', $file))->assertSessionHas('error', fn ($text) => str_contains($text, 'add the others'));
     $this->delete(route('visa.applicants.destroy', [$file, $file->applicants()->first()]))->assertSessionHas('error');
 
-    $edit = ['service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'destination_country' => 'Vietnam', 'service_fee' => 3500];
+    $edit = ['service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'destination_country' => 'Cambodia', 'service_fee' => 3500];
     $this->put(route('visa.applications.update', $file), $edit + ['applicant_type' => 'individual'])->assertSessionHasNoErrors();
     expect($file->fresh()->isGroupPackage())->toBeFalse()->and($file->fresh()->approval_status)->toBeNull();
 
@@ -100,8 +100,8 @@ test('the destination is picked from the country list', function () {
 
     $file = ['service_type' => 'e_visa', 'client_name' => 'Solo', 'applicant_type' => 'individual'];
     $this->post(route('visa.applications.store'), $file + ['destination_country' => 'Somewhere'])->assertSessionHasErrors('destination_country');
-    $this->post(route('visa.applications.store'), $file + ['destination_country' => 'India'])->assertSessionHasNoErrors();
-    expect(VisaApplication::where('client_name', 'Solo')->sole()->destination_country)->toBe('India');
+    $this->post(route('visa.applications.store'), $file + ['destination_country' => 'Cambodia'])->assertSessionHasNoErrors();
+    expect(VisaApplication::where('client_name', 'Solo')->sole()->destination_country)->toBe('Cambodia');
 });
 
 test('the other applicants are searched in the client list and filled from their record', function () {
@@ -118,14 +118,14 @@ test('the other applicants are searched in the client list and filled from their
         ->and($member->registeredClient()?->id)->toBe($client->id);
 
     // Only a client can be picked, and Step 2 has the same search.
-    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'Bad', 'destination_country' => 'India', 'applicant_type' => 'group', 'members' => [$details + ['client_id' => $this->admin->id]]])
+    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'Bad', 'destination_country' => 'Cambodia', 'applicant_type' => 'group', 'members' => [$details + ['client_id' => $this->admin->id]]])
         ->assertSessionHasErrors('members.0.client_id');
     $this->get(route('visa.applications.show', $file))->assertOk()->assertSee('id="applicant-search"', false);
 });
 
 test('a new file copied from a group keeps its people', function () {
     $source = groupEVisa($this->officer);
-    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'India',
+    $this->post(route('visa.applications.store'), ['service_type' => 'e_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Cambodia',
         'applicant_type' => 'group', 'copy_from' => $source->id, 'members' => [['first_name' => 'New', 'last_name' => 'Person']]])->assertSessionHasNoErrors();
 
     expect(VisaApplication::latest('id')->first()->applicants()->count())->toBe(4);

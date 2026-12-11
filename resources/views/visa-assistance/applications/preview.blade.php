@@ -145,6 +145,9 @@
                 <div><dt class="{{ $dt }}">Service</dt><dd class="{{ $dd }}">{{ $label }}</dd></div>
                 @if ($application->usesSteps())
                     <div><dt class="{{ $dt }}">Destination</dt><dd class="{{ $dd }}">{{ $application->destination_country ?: '—' }}</dd></div>
+                    @if ($application->eVisaTypeLabel())
+                        <div><dt class="{{ $dt }}">Visa type</dt><dd class="{{ $dd }}">{{ $application->eVisaTypeLabel() }}</dd></div>
+                    @endif
                     <div><dt class="{{ $dt }}">Purpose</dt><dd class="{{ $dd }}">{{ ucfirst((string) $application->purpose) ?: '—' }}</dd></div>
                     <div><dt class="{{ $dt }}">Processing</dt><dd class="{{ $dd }} capitalize">{{ $application->processing_speed }}</dd></div>
                     <div>

@@ -97,7 +97,13 @@
             @break
 
         @case ('requirements')
+            @if ($application->eVisaGuide())
+            {{-- A guided E-Visa destination (config/evisa_countries.php) has its own documents: each one in before moving on. --}}
+            <p class="text-xs text-dark/70 mb-3">Upload each {{ $application->destination_country }} document below, or tick it <strong>Received on paper</strong>. Anything else the client hands in can still be filed by name in the <strong>Document Checklist</strong> above.</p>
+            @include('visa-assistance.applications._evisa-checklist', ['application' => $application])
+            @else
             <p class="text-xs text-dark/70 mb-3">{!! $application->isEVisa() ? 'There is no list: type the name of each document this client hands in and upload it in the <strong>Document Checklist</strong> above.' : ($application->isFeeFirst() ? 'There is no fixed list: file the documents this client needs in the <strong>Document Checklist</strong> above.' : ($application->usesSteps() ? 'There is no fixed list: file the documents this client hands in in the <strong>Document Checklist</strong> above.' :'Collect and file these documents in the <strong>Document Checklist</strong> below.')) !!}</p>
+            @endif
             <ul class="space-y-1.5">
                 @foreach ($application->requiredDocuments() as $required)
                     @foreach ($required['per_applicant'] ? $application->applicants : [null] as $applicant)
@@ -381,6 +387,10 @@
             @break
 
         @case ('drafting')
+            {{-- A guided E-Visa: the official website, what to enter on it, and the processing time. --}}
+            @if ($application->eVisaGuide())
+                @include('visa-assistance.applications._evisa-site', ['application' => $application])
+            @endif
             @php $portal = config('visa_playbooks.'.$application->destination_country.'.portal'); @endphp
             @unless ($application->isEVisa())
             <p class="text-xs text-dark/70 mb-3">Enter the client's details on the official website{{ $portal ? ' ('.$portal.')' : '' }}, then tick it below with the reference it gives.{{ $application->isEVisa() ? ' Either the reference or an uploaded copy of what was submitted is needed to move on.' : ' A copy of what was submitted can be kept on the file (optional).' }}</p>
@@ -472,6 +482,10 @@
                 </form>
             </div>
 
+            {{-- E-Visa: the visa fee paid on the website, with its receipt. --}}
+            @if ($application->isEVisa())
+                @include('visa-assistance.applications._evisa-fee')
+            @endif
             @break
 
         @case ('result')
@@ -511,6 +525,10 @@
                         </button>
                     </form>
                 </div>
+            @endif
+            {{-- E-Visa: the approved e-visa, kept on the file before release. --}}
+            @if ($application->isEVisa())
+                @include('visa-assistance.applications._evisa-copy')
             @endif
             @break
 

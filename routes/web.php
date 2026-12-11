@@ -306,6 +306,10 @@ Route::middleware(['auth', 'visa'])->prefix('visa-assistance')->name('visa.')->g
     Route::get('/checklists/{key}', [VisaApplicationController::class, 'blankChecklist'])->where('key', '[a-z0-9_]+')->name('checklists.blank');
     Route::post('/applications/{application}/forms', [VisaApplicationController::class, 'storeDraftedForms'])->middleware('throttle:30,1')->name('applications.forms.store');
     Route::post('/applications/{application}/requests', [VisaApplicationController::class, 'storeRequest'])->name('applications.requests.store');
+    // A guided E-Visa's Step 3 document (config/evisa_countries.php) ticked as received on paper, or unticked.
+    Route::post('/applications/{application}/evisa-checklist', [VisaApplicationController::class, 'toggleEVisaDocument'])->name('applications.evisa-checklist');
+    // E-Visa Step 4: the visa fee AMEGA paid on the e-visa website, with its receipt.
+    Route::post('/applications/{application}/evisa-fee', [VisaApplicationController::class, 'recordEVisaFee'])->middleware('throttle:30,1')->name('applications.evisa-fee');
     Route::post('/applications/{application}/requests/{index}/received', [VisaApplicationController::class, 'receiveRequest'])
         ->whereNumber('index')->name('applications.requests.received');
     Route::post('/applications/{application}/addons', [VisaApplicationController::class, 'recordAddons'])->name('applications.addons');

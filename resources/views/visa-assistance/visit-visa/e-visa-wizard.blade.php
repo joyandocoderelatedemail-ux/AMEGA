@@ -35,6 +35,10 @@
         'claimType' => old('claim_type', ''),
         'parent' => old('us_citizen_parent', ''),
         'applicantType' => old('applicant_type', 'individual') === 'group' ? 'group' : 'individual',
+        // A destination with a guide (config/evisa_countries.php) asks for its visa type and entry.
+        'guides' => $isEVisa ? collect(config('evisa_countries', []))->map(fn ($guide) => ['types' => $guide['visa_types'], 'entries' => (bool) ($guide['entries'] ?? false), 'eligibility' => $guide['eligibility'] ?? [], 'processing' => $guide['processing'] ?? null])->all() : [],
+        'visaType' => old('purpose', ''),
+        'entryType' => old('entry_type', ''),
         'members' => array_values(array_map(fn ($member) => array_merge($blankMember, array_map('strval', array_intersect_key((array) $member, $blankMember))), (array) old('members', []))),
         // "New file from this one": the earlier file's other applicants are copied when this one is saved.
         'copiedMembers' => $isEVisa && old('copy_from') ? max(0, (\App\Models\VisaApplication::withCount('applicants')->find((int) old('copy_from'))?->applicants_count ?? 0) - 1) : 0,
@@ -281,6 +285,39 @@
                 </div>
 
                 @if ($isEVisa)
+                {{-- The destination's guide: what to check first, then its visa type (and entry). Other destinations have none. --}}
+                <div x-show="guides[destination]" @if (! isset(config('evisa_countries', [])[$startCountry])) style="display: none" @endif class="rounded-2xl bg-primary/5 border border-primary/20 p-4 space-y-3" data-evisa-guide>
+                    <div>
+                        <p class="text-xs font-bold text-dark" x-text="destination + ' e-visa: check first'"></p>
+                        <ul class="mt-1.5 space-y-1 text-xs text-dark/75 list-disc list-inside">
+                            <template x-for="note in (guides[destination]?.eligibility || [])"><li x-text="note"></li></template>
+                        </ul>
+                        <p class="mt-1.5 text-[11px] text-dark/50" x-show="guides[destination]?.processing" x-text="'Processing: ' + (guides[destination]?.processing || '')"></p>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="evisa_type" class="{{ $label }}">Visa type *</label>
+                            <select id="evisa_type" name="purpose" x-model="visaType" :disabled="! guides[destination]" class="{{ $field }}" :class="problems.visaType && 'border-rose-400'">
+                                <option value="">Choose the visa type</option>
+                                <template x-for="(text, key) in (guides[destination]?.types || {})" :key="key"><option :value="key" x-text="text" :selected="key === visaType"></option></template>
+                            </select>
+                            <p x-show="problems.visaType" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.visaType"></p>
+                            @error('purpose') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+                        <div x-show="guides[destination]?.entries">
+                            <label for="evisa_entry" class="{{ $label }}">Entry *</label>
+                            <select id="evisa_entry" name="entry_type" x-model="entryType" :disabled="! guides[destination]?.entries" class="{{ $field }}" :class="problems.entryType && 'border-rose-400'">
+                                <option value="">Single or multiple</option>
+                                @foreach (\App\Models\VisaApplication::ENTRY_TYPES as $value => $text)
+                                    <option value="{{ $value }}">{{ $text }}</option>
+                                @endforeach
+                            </select>
+                            <p x-show="problems.entryType" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.entryType"></p>
+                            @error('entry_type') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+                    </div>
+                </div>
+
                 {{-- One applicant, or a group: the steps are the same, the file covers more people and is priced per person. --}}
                 <fieldset>
                     <legend class="{{ $label }}">Application type *</legend>
@@ -383,6 +420,9 @@
                 if (this.passportType === 'foreign' && !this.embassy) this.problems.embassy = 'Choose the embassy.';
                 @else
                 if (!this.destination.trim()) this.problems.destination = 'Choose the destination country.';
+                const guide = this.guides[this.destination];
+                if (guide && !guide.types[this.visaType]) this.problems.visaType = 'Choose the ' + this.destination + ' visa type.';
+                if (guide && guide.entries && !this.entryType) this.problems.entryType = 'Choose single or multiple entry.';
                 if (this.applicantType === 'group') {
                     if (!this.members.length && !this.copiedMembers) this.problems.members = 'Add at least one other applicant, or choose Individual.';
                     else if (this.members.some(member => !member.first_name.trim() || !member.last_name.trim())) this.problems.members = 'Enter the first and last name of every applicant, or remove the empty one.';

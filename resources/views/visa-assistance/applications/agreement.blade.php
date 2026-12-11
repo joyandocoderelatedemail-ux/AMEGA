@@ -21,7 +21,7 @@
     $isVisitVisa = $application->service_type === 'visit_visa';
     $serviceLabel = $isVisitVisa
         ? ($touristRows[$application->destination_country][0] ?? $application->destination_country).($application->visa_duration_days ? " ({$application->visa_duration_days}-day visa)" : '')
-        : collect([\App\Models\VisaApplication::SERVICE_LABELS[$application->service_type] ?? null, $application->destination_country ?: $application->embassy_country])->filter()->implode(' · ');
+        : collect([\App\Models\VisaApplication::SERVICE_LABELS[$application->service_type] ?? null, $application->destination_country ?: $application->embassy_country, $application->eVisaTypeLabel()])->filter()->implode(' · ');
 @endphp
 <!DOCTYPE html>
 <html lang="en">
