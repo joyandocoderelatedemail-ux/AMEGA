@@ -1026,6 +1026,8 @@ class VisaApplication extends Model
                 $this->result === 'approved' => $ticks,
                 default => null,
             },
+            // The petition or application is prepared from the form, so it is filled in by the end of this phase.
+            'drafting' => ($forms = $this->draftFormsMissing()) !== [] ? 'Fill in the application form of: '.implode(', ', $forms).'.' : ($ticks ?? $records),
             default => $ticks ?? $records,
         };
     }
@@ -1215,8 +1217,21 @@ class VisaApplication extends Model
             return [];
         }
 
-        return $this->applicants->filter(fn (VisaApplicant $applicant) => blank($applicant->form_details))
+        return $this->formApplicants()->filter(fn (VisaApplicant $applicant) => blank($applicant->form_details))
             ->map(fn (VisaApplicant $applicant) => $applicant->full_name)->values()->all();
+    }
+
+    /**
+     * Who fills in an application form: everyone on the file, or, on an Immigrant visa type whose one form covers the
+     * family (a US petition, Australia's partner visa), the main applicant only.
+     *
+     * @return Collection<int, VisaApplicant>
+     */
+    public function formApplicants(): Collection
+    {
+        return $this->isImmigrant() && empty($this->immigrantVisa()['form_each'])
+            ? $this->applicants->sortByDesc('is_primary')->take(1)->values()
+            : $this->applicants;
     }
 
     /** The payments the cashier (or an admin) recorded on the file, oldest first. */

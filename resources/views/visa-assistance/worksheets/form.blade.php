@@ -20,7 +20,10 @@
 
         return match (true) {
             // A short choice prints as its boxes, the one picked ticked, so the client can tick a blank one by hand.
-            in_array($type, ['yesno', 'select'], true) && count($options) <= 4 => collect($options)->map(fn ($label, $code) => $box($answer === $code).' '.$label)->implode('   '),
+            in_array($type, ['yesno', 'select'], true) && (count($options) <= 4 || preg_match('/_(eyes|hair)$/', $key)) => collect($options)->map(fn ($label, $code) => $box($answer === $code).' '.$label)->implode('   '),
+            $type === 'checks' => collect($options)->map(fn ($label, $code) => $box(in_array($code, (array) $answer, true)).' '.$label)->implode('   '),
+            // Never stored: a blank line to write on.
+            $type === 'handwritten' => '',
             $type === 'select' => $options[$answer] ?? '',
             $type === 'date' => $blank ? '' : $date($a->dateDetail($key)),
             default => (string) $answer,
@@ -28,12 +31,18 @@
     };
     // A long answer (an address, the details of a visit, a long question, a choice of three or more) takes the whole row.
     $wide = fn (array $field) => preg_match('/address|details|reason|dates|duties|activit|visited|places|explain|list|plans/', $field[0]) === 1
-        || mb_strlen($field[1]) > 40 || ($field[2] === 'select' && count($field[3] ?? []) >= 3);
+        || in_array($field[2], ['long', 'checks'], true) || mb_strlen($field[1]) > 40 || ($field[2] === 'select' && count($field[3] ?? []) >= 3);
     // The rows, in the form's order: up to three short answers a row (a short row is padded with empty boxes), a long one alone.
-    $rows = function (array $fields) use ($wide): array {
+    // On the Immigrant forms a new person ("Employer 2: …") also starts a row of their own.
+    $byPerson = App\Support\ImmigrantForms::sections($worksheet) !== [];
+    $rows = function (array $fields) use ($wide, $byPerson): array {
         $rows = [];
         $row = [];
+        $who = null;
         foreach ($fields as $field) {
+            $person = str_contains($field[1], ': ') ? strstr($field[1], ': ', true) : '';
+            if ($byPerson && $row && $person !== $who) { $rows[] = $row; $row = []; }
+            $who = $person;
             if ($wide($field)) {
                 if ($row) { $rows[] = $row; $row = []; }
                 $rows[] = [$field];
@@ -68,6 +77,8 @@
     .grid > div.wide { grid-column: span 3; }
     .section { break-inside: avoid; page-break-inside: avoid; margin-top: -1px; }
     .label { font-size: 9pt; }
+    .grid > div.long { min-height: 90pt; }
+    .grid > div.long .v { display: block; white-space: pre-line; text-transform: none; }
     /* These forms run over several pages: each page keeps a margin at its top and bottom, so nothing starts at the paper's edge. */
     @page { margin: 10mm 0; }
     @media print { .sheet { min-height: 0; padding-top: 0; padding-bottom: 0; } }
@@ -92,9 +103,9 @@
             <div class="grid">
                 @foreach ($rows($fields) as $row)
                     @foreach ($row as $field)
-                        <div class="{{ count($row) === 1 && $wide($field) ? 'wide' : '' }}">
+                        <div class="{{ count($row) === 1 && $wide($field) ? 'wide' : '' }} {{ $field[2] === 'long' ? 'long' : '' }}">
                             <span class="label">{{ $colon($field[1]) }}</span>
-                            <span class="v {{ in_array($field[2], ['yesno', 'select'], true) ? 'inline' : '' }} {{ str_contains($field[0], 'email') ? 'lower' : '' }}">{{ $value($field) }}</span>
+                            <span class="v {{ in_array($field[2], ['yesno', 'select', 'checks'], true) ? 'inline' : '' }} {{ str_contains($field[0], 'email') ? 'lower' : '' }}">{{ $value($field) }}</span>
                         </div>
                     @endforeach
                     @unless (count($row) === 1 && $wide($row[0]))

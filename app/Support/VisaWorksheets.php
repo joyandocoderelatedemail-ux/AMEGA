@@ -43,6 +43,11 @@ class VisaWorksheets
         'canada_eta' => 'Canada eTA application form',
         'uk' => 'UK visa application form',
         'usa' => 'U.S. visa application form',
+        'us_fiance' => 'U.S. fiancé(e) application form',
+        'us_petition' => 'U.S. immigrant application form',
+        'uk_settlement' => 'UK settlement application form',
+        'au_partner' => 'Australia partner visa application form',
+        'au_citizenship' => 'Australia citizenship application form',
     ];
 
     public const CIVIL_STATUSES = ['single' => 'Single', 'married' => 'Married', 'registered_partnership' => 'Registered partnership', 'separated' => 'Separated', 'divorced' => 'Divorced', 'widowed' => 'Widow(er)', 'other' => 'Other'];
@@ -83,8 +88,8 @@ class VisaWorksheets
     /** The form a file's applicants fill in: its destination's, with Australia's business visa form for a business trip. */
     public static function forFile(VisaApplication $application): ?string
     {
-        // A country's form is its tourist or business one: an Immigrant file has none of these.
-        return $application->isImmigrant() ? null : self::resolve($application->destination_country, $application->checklist_key, $application->purpose);
+        // A country's form is its tourist or business one: an Immigrant file has its visa type's own.
+        return $application->isImmigrant() ? ($application->immigrantVisa()['form'] ?? null) : self::resolve($application->destination_country, $application->checklist_key, $application->purpose);
     }
 
     /** Every form a destination has, for its blank prints: the main one first. */

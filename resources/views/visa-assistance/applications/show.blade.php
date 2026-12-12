@@ -332,7 +332,7 @@
                             </p>
                         @endif
 
-                        @if($worksheet)
+                        @if($worksheet && ! $application->isImmigrant())
                             <div class="mt-3 flex flex-wrap items-center gap-2">
                                 <a href="{{ route('visa.worksheets.edit', [$application, $applicant]) }}"
                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-[11px] font-bold text-primary hover:border-primary transition-colors">

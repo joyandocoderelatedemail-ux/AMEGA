@@ -98,6 +98,7 @@
 
         @case ('requirements')
             @if ($application->isImmigrant())
+            @include('visa-assistance.applications._immigrant-forms')
             <p class="text-xs text-dark/70 mb-3">Upload each document below, or choose <strong>Received on paper</strong> or <strong>Not applicable</strong>. Every document is settled before the file moves on, except those marked "if any".</p>
             @include('visa-assistance.applications._immigrant-checklist', ['application' => $application])
             @elseif ($application->eVisaGuide())

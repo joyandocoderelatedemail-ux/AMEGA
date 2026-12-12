@@ -22,6 +22,12 @@ class VisaWorksheetSpecs
         'canada_eta' => ['Canada eTA application form', 'CANADA eTA APPLICATION FORM', '#d9c2d5'],
         'uk' => ['UK visa application form', 'UK VISA APPLICATION FORM', '#fbe3a6'],
         'usa' => ['U.S. visa application form', 'U.S APPLICATION FORM', '#b8cce4'],
+        // The Immigrant service's forms: their questions are in ImmigrantForms.
+        'us_fiance' => ['U.S. fiancé(e) application form', 'USA FIANCE APPLICATION FORM', '#b8cce4'],
+        'us_petition' => ['U.S. immigrant application form', 'USA IMMIGRANT APPLICATION FORM', '#b8cce4'],
+        'uk_settlement' => ['UK settlement application form', 'UK SETTLEMENT APPLICATION FORM', '#fbe3a6'],
+        'au_partner' => ['Australia partner visa application form', 'AUSTRALIA IMMIGRANT APPLICATION FORM', '#b4d7e2'],
+        'au_citizenship' => ['Australia citizenship application form', 'AUSTRALIA CITIZENSHIP APPLICATION FORM', '#b4d7e2'],
     ];
 
     private const SEX = ['male' => 'Male', 'female' => 'Female'];
@@ -377,7 +383,7 @@ class VisaWorksheetSpecs
                 ],
             ],
 
-            default => [],
+            default => ImmigrantForms::sections($form),
         };
     }
 

@@ -18,6 +18,10 @@
         // China and Australia ask what the applicant is applying for: the file's purpose.
         'applying_for' => in_array($application->purpose, ['tourist', 'family', 'business'], true) ? $application->purpose : null,
     ]);
+    // An Immigrant form starts with the petitioner's or sponsor's name from the file.
+    if ($application->isImmigrant()) {
+        $details += \App\Support\ImmigrantForms::petitionerName($worksheet, $application->us_citizen_parent);
+    }
 
     $record = [
         'Surname' => $applicant->last_name,
@@ -38,8 +42,8 @@
             <i data-lucide="chevron-right" class="w-3 h-3 text-dark/25"></i>
             <span>Applicant #{{ $applicant->applicant_number }}</span>
         </div>
-        <h1 class="font-heading text-2xl sm:text-3xl font-extrabold text-dark">Draft form: {{ VisaWorksheets::TITLES[$worksheet] }}</h1>
-        <p class="text-sm text-dark/50 mt-1">{{ $applicant->full_name }} &middot; {{ $application->destination_country }}. Step 1 of the file: enter what the country's application form asks. It prints once the admin approves the file.</p>
+        <h1 class="font-heading text-2xl sm:text-3xl font-extrabold text-dark">{{ $application->isImmigrant() ? '' : 'Draft form: ' }}{{ VisaWorksheets::TITLES[$worksheet] }}</h1>
+        <p class="text-sm text-dark/50 mt-1">{{ $applicant->full_name }} &middot; {{ $application->destination_country }}. {{ $application->isImmigrant() ? 'Enter what the client gave on the form. Social Security and National Insurance numbers are not kept here: write them on the printed form.' : "Step 1 of the file: enter what the country's application form asks." }} It prints once the admin approves the file.</p>
     </div>
 
     <div class="rounded-2xl bg-white border border-gray-200 shadow-card p-6 mb-6">

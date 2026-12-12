@@ -11,7 +11,8 @@
  *  - result:       the decision, the briefing and closing the file
  * The service fee is fully paid before the 'appointment' stage.
  *
- * Keys: country (as the file's destination), label, petitioner (what the other party is called), check (Step 0, what to
+ * Keys: form (its application form, App\Support\ImmigrantForms; the widow(er) visa has none) and form_each (every person
+ * on the file applies on their own form, not only the main applicant), country (as the file's destination), label, petitioner (what the other party is called), check (Step 0, what to
  * confirm first), price (the fee on the Fees page: a part of its name), dependent_price (the same for each dependent,
  * null where the office has none), excluded (government and medical fees the client pays, not on our bill), steps (the
  * titles of Steps 4 to 7), tasks, links (official websites, per stage), records (what the file keeps at a stage:
@@ -141,6 +142,7 @@ $i130 = fn (bool $spouse): array => [
 
 return [
     'us_spouse' => [
+        'form' => 'us_petition',
         'country' => 'USA',
         'label' => 'Spouse Visa (CR-1 / IR-1)',
         'petitioner' => 'Petitioner (U.S. spouse)',
@@ -160,6 +162,7 @@ return [
     ],
 
     'us_fiance' => [
+        'form' => 'us_fiance',
         'country' => 'USA',
         'label' => 'Fiancé(e) Visa (K-1)',
         'petitioner' => 'Petitioner (U.S. citizen fiancé(e))',
@@ -228,6 +231,7 @@ return [
     ],
 
     'us_family' => [
+        'form' => 'us_petition',
         'country' => 'USA',
         'label' => 'Family-Based Visa',
         'petitioner' => 'Petitioner (relative in the U.S.)',
@@ -328,6 +332,8 @@ return [
     ],
 
     'uk_settlement' => [
+        'form' => 'uk_settlement',
+        'form_each' => true,
         'country' => 'United Kingdom',
         'label' => 'Settlement Visa (Spouse / Partner)',
         'petitioner' => 'Sponsor in the UK',
@@ -425,6 +431,7 @@ return [
     ],
 
     'au_partner' => [
+        'form' => 'au_partner',
         'country' => 'Australia',
         'label' => 'Partner Visa (Subclass 820/801)',
         'petitioner' => 'Sponsor in Australia',
@@ -508,6 +515,8 @@ return [
     ],
 
     'au_citizenship' => [
+        'form' => 'au_citizenship',
+        'form_each' => true,
         'country' => 'Australia',
         'label' => 'Citizenship by Descent (Form 118)',
         'petitioner' => 'Australian parent',

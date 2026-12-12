@@ -255,7 +255,7 @@
     <style>form[data-preview] [data-save-controls] { display: none !important; }</style>
     <form data-preview onsubmit="return false" class="space-y-6"
           x-init="$nextTick(() => $el.querySelectorAll('input:not([type=hidden]), select, textarea').forEach(f => f.disabled = true))">
-        @forelse ($worksheet ? $application->applicants : [] as $applicant)
+        @forelse ($worksheet ? ($application->isImmigrant() ? $application->formApplicants()->filter(fn ($person) => filled($person->form_details)) : $application->applicants) : [] as $applicant)
             @include('shared._form-details', [
                 'sections' => $sections,
                 'details' => $applicant->form_details ?? [],

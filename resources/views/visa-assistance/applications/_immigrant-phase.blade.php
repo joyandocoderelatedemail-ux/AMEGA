@@ -6,6 +6,7 @@
     $visa = $application->immigrantVisa();
     $records = $application->stageRecords();
 @endphp
+@include('visa-assistance.applications._immigrant-forms')
 @if ($links = $visa['links'][$application->status] ?? [])
     <div class="mb-4 rounded-xl bg-primary/5 border border-primary/20 p-4" data-official-sites>
         <p class="text-sm font-bold text-dark mb-3">Official {{ count($links) === 1 ? 'website' : 'websites' }} for this step</p>

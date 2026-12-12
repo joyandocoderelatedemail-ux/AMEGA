@@ -21,7 +21,7 @@
     <div class="space-y-3">
         @foreach ($sections as $sectionTitle => $fields)
             @php
-                $fields = array_values(array_filter($fields, fn ($field) => ! in_array($field[0], $except ?? [], true)));
+                $fields = array_values(array_filter($fields, fn ($field) => $field[2] !== 'handwritten' && ! in_array($field[0], $except ?? [], true)));
             @endphp
             @continue ($fields === [])
             <details class="group rounded-xl border border-gray-200 bg-gray-50/60" @if (($open ?? false) || ($loop->first && $errors->has("{$prefix}.*"))) open @endif>
@@ -38,7 +38,7 @@
                             $fieldId = "{$prefix}_{$key}";
                         @endphp
                         <div @class([
-                            'sm:col-span-2 lg:col-span-4' => $type === 'checks',
+                            'sm:col-span-2 lg:col-span-4' => in_array($type, ['checks', 'long'], true),
                             'sm:col-span-2' => $type === 'text' && str_contains($key, 'address'),
                             // Each numbered row (residence, school, job, child) starts on its own line.
                             'lg:col-start-1' => (bool) preg_match('/^(residence|education|employment|child)_\d_(period|level|company|name)$/', $key),
@@ -56,7 +56,9 @@
                                 </div>
                             @else
                                 <label for="{{ $fieldId }}" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">{{ $label }}</label>
-                                @if ($type === 'select' || $type === 'yesno')
+                                @if ($type === 'long')
+                                    <textarea id="{{ $fieldId }}" name="{{ $prefix }}[{{ $key }}]" rows="5" maxlength="5000" class="{{ $input }}">{{ $value }}</textarea>
+                                @elseif ($type === 'select' || $type === 'yesno')
                                     <select id="{{ $fieldId }}" name="{{ $prefix }}[{{ $key }}]" class="{{ $input }}">
                                         <option value="">&mdash;</option>
                                         @foreach ($type === 'yesno' ? ['yes' => 'Yes', 'no' => 'No'] : $options as $code => $optionLabel)

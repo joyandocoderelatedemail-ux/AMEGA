@@ -47,7 +47,7 @@ class VisaWorksheetController extends Controller
         }
 
         return redirect()->route('visa.applications.show', $application)
-            ->with('success', "Draft form saved for {$applicant->full_name}.");
+            ->with('success', ($application->isImmigrant() ? 'Application' : 'Draft')." form saved for {$applicant->full_name}.");
     }
 
     public function print(VisaApplication $application, VisaApplicant $applicant): View|RedirectResponse
@@ -86,7 +86,7 @@ class VisaWorksheetController extends Controller
     /** The worksheet for this applicant's file; 404 when the applicant is not on it or the country has none. */
     private function worksheet(VisaApplication $application, VisaApplicant $applicant): string
     {
-        abort_unless($applicant->visa_application_id === $application->id, 404);
+        abort_unless($applicant->visa_application_id === $application->id && $application->formApplicants()->contains('id', $applicant->id), 404);
 
         return VisaWorksheets::forFile($application) ?? abort(404);
     }

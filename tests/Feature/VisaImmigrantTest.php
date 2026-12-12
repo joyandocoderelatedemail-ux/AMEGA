@@ -4,7 +4,9 @@ use App\Models\User;
 use App\Models\VisaApplication;
 use App\Models\VisaPricingTier;
 use App\Support\DocumentStorage;
+use App\Support\ImmigrantForms;
 use App\Support\ImmigrantPrices;
+use App\Support\VisaWorksheets;
 use Database\Seeders\VisaPricingSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
@@ -134,6 +136,11 @@ test('every visa type walks from the agreement to release, waiting at each gate'
         }
         $advance();
         expect($file->fresh()->status)->toBe($now);
+        // Step 4 is prepared from the application form, where the visa type has one.
+        if ($now === 'drafting' && isset($visa['form'])) {
+            expect($file->fresh()->stageBlocker())->toBe('Fill in the application form of: '.$file->fresh()->applicants->first()->full_name.'.');
+            $this->put(route('visa.worksheets.update', [$file, $file->applicants()->first()]), ['form' => ['place_of_birth' => 'Angeles City', 'passport_country' => 'Philippines']])->assertSessionHasNoErrors();
+        }
         $tick();
         if ($file->fresh()->missingRecords() !== []) {
             expect($file->fresh()->stageBlocker())->toStartWith('Enter: ');
@@ -213,4 +220,64 @@ test('an Immigrant file leaves the other services\' stage names and checklists a
     $usa = new VisaApplication(['service_type' => 'visit_visa', 'destination_country' => 'USA', 'purpose' => 'tourist']);
     $citizen = new VisaApplication(['service_type' => 'citizenship', 'purpose' => 'crba']);
     expect($usa->immigrantVisa())->toBeNull()->and($usa->immigrantChecklist())->toBe([])->and($citizen->stepTitles())->toBe(VisaApplication::CITIZENSHIP_STEPS)->and($citizen->stageLabel('appointment'))->toBe('Application & Embassy Appointment');
+});
+
+test('each visa type has its form from the office, and the widow(er) visa has none', function () {
+    expect(collect(config('immigrant_visas'))->map(fn ($visa) => $visa['form'] ?? null)->all())->toBe([
+        'us_spouse' => 'us_petition', 'us_fiance' => 'us_fiance', 'us_family' => 'us_petition', 'us_widow' => null,
+        'uk_settlement' => 'uk_settlement', 'au_partner' => 'au_partner', 'au_citizenship' => 'au_citizenship',
+    ]);
+    $widow = immigrantAt($this, 'drafting', 'us_widow');
+    $this->actingAs($this->agent)->get(route('visa.applications.show', $widow))->assertOk()->assertDontSee('data-immigrant-forms', false);
+    $this->get(route('visa.worksheets.edit', [$widow, $widow->applicants()->first()]))->assertNotFound();
+});
+
+test('a form is filled in with every answer and prints them', function (string $type) {
+    $file = immigrantAt($this, 'drafting', $type);
+    $applicant = $file->applicants()->first();
+    $form = VisaWorksheets::forFile($file);
+    $answers = collect(VisaWorksheets::sections($form))->flatten(1)->reject(fn ($field) => $field[2] === 'handwritten')->mapWithKeys(fn ($field, $at) => [$field[0] => match ($field[2]) {
+        'date' => '2001-02-03', 'yesno' => 'yes', 'select' => array_key_first($field[3]), 'checks' => [array_key_first($field[3])],
+        'long' => "Paragraph {$at}.\n".str_repeat('Long answer. ', 60), default => "Answer {$at}",
+    }])->all();
+
+    $this->actingAs($this->agent)->get(route('visa.applications.show', $file))->assertOk()->assertSee('Fill in form')->assertSee(route('visa.worksheets.blank', $form), false);
+    $this->get(route('visa.worksheets.edit', [$file, $applicant]))->assertOk()->assertSee(VisaWorksheets::TITLES[$form]);
+    $this->put(route('visa.worksheets.update', [$file, $applicant]), ['form' => $answers])->assertSessionHasNoErrors();
+    // Every answer is kept as given, to the last one.
+    expect($applicant->fresh()->form_details)->toEqual(array_map(fn ($value) => is_string($value) ? trim($value) : $value, $answers));
+
+    $print = $this->get(route('visa.worksheets.print', [$file, $applicant]))->assertOk()->assertSee('03-02-2001');
+    foreach (array_keys(VisaWorksheets::sections($form)) as $section) {
+        $print->assertSee($section);
+    }
+    expect($file->fresh()->draftFormsMissing())->toBe([]);
+})->with(['us_spouse', 'us_fiance', 'uk_settlement', 'au_partner', 'au_citizenship']);
+
+test('a Social Security or National Insurance number is never asked for or stored, only printed as a line', function () {
+    $file = immigrantAt($this, 'drafting', 'us_spouse');
+    $applicant = $file->applicants()->first();
+    $this->actingAs($this->agent)->get(route('visa.worksheets.edit', [$file, $applicant]))->assertOk()->assertDontSee('pet_ssn')
+        // The petitioner's name starts from the file.
+        ->assertSee('value="Smith"', false)->assertSee('value="John"', false);
+    $this->put(route('visa.worksheets.update', [$file, $applicant]), ['form' => ['pet_ssn' => '123-45-6789', 'ben_ssn' => '123-45-6789', 'pet_family' => 'Smith']])->assertSessionHasNoErrors();
+    expect($applicant->fresh()->form_details)->toBe(['pet_family' => 'Smith']);
+    $this->get(route('visa.worksheets.print', [$file, $applicant]))->assertOk()->assertSee('U.S. Social Security Number')->assertDontSee('123-45-6789');
+    expect(collect(VisaWorksheets::sections('uk_settlement'))->flatten(1)->firstWhere(0, 'spon_ni')[2])->toBe('handwritten');
+});
+
+test('the main applicant alone fills in a US or partner form; everyone fills in their own UK or citizenship form', function () {
+    foreach (['us_family' => 1, 'au_partner' => 1, 'uk_settlement' => 2, 'au_citizenship' => 2] as $type => $count) {
+        $file = immigrantAt($this, 'drafting', $type);
+        $child = $file->applicants()->create(['applicant_number' => 2, 'first_name' => 'Ana', 'last_name' => 'Santos', 'is_primary' => false]);
+        $file = $file->fresh();
+        expect($file->formApplicants())->toHaveCount($count, $type)->and($file->draftFormsMissing())->toHaveCount($count, $type);
+        $this->actingAs($this->agent)->get(route('visa.worksheets.edit', [$file, $child]))->assertStatus($count === 1 ? 404 : 200);
+    }
+});
+
+test('a petitioner name is split for the form, and only where the form has one', function () {
+    expect(ImmigrantForms::petitionerName('us_fiance', ' John Paul  Smith '))->toBe(['pet_family' => 'Smith', 'pet_given' => 'John Paul'])
+        ->and(ImmigrantForms::petitionerName('uk_settlement', 'Smith'))->toBe(['spon_family' => 'Smith'])
+        ->and(ImmigrantForms::petitionerName('au_citizenship', 'John Smith'))->toBe([]);
 });

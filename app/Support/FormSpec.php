@@ -5,7 +5,8 @@ namespace App\Support;
 /**
  * The validation and clean-up for a printed form's extra fields, described as sections of
  * [key, label, type, options?]. Types are text, date, select (options), checks (options,
- * several may apply) and yesno. Used by the SRRV PRA forms and the visa worksheets.
+ * several may apply), yesno, long (paragraphs) and handwritten (prints as a blank line; never typed in or stored).
+ * Used by the SRRV PRA forms and the visa worksheets.
  */
 class FormSpec
 {
@@ -26,6 +27,9 @@ class FormSpec
                     'select' => $rules["{$prefix}.{$key}"] = ['nullable', 'in:'.$options],
                     'yesno' => $rules["{$prefix}.{$key}"] = ['nullable', 'in:yes,no'],
                     'checks' => [$rules["{$prefix}.{$key}"] = ['nullable', 'array'], $rules["{$prefix}.{$key}.*"] = ['in:'.$options]],
+                    'long' => $rules["{$prefix}.{$key}"] = ['nullable', 'string', 'max:5000'],
+                    // Not in the rules, so anything sent for it is dropped.
+                    'handwritten' => null,
                     default => $rules["{$prefix}.{$key}"] = ['nullable', 'string', 'max:255'],
                 };
             }

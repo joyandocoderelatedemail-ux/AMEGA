@@ -131,6 +131,9 @@
 
                         <div>
                             <h4 class="text-sm font-bold text-dark">Documents to prepare</h4>
+                            @if (! empty($visa['form']))
+                                <p class="mt-1 text-xs"><a href="{{ route('visa.worksheets.blank', $visa['form']) }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 font-bold text-primary hover:underline"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print the blank {{ \App\Support\VisaWorksheets::TITLES[$visa['form']] }}</a> <span class="text-dark/50">for the client to fill in.</span></p>
+                            @endif
                             <div class="mt-2 grid grid-cols-1 lg:grid-cols-3 gap-4">
                                 @foreach ($visa['documents'] as $section => $rows)
                                     <details class="rounded-xl border border-gray-200 p-3">
