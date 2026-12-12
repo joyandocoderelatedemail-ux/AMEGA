@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\AgentCommission;
 use App\Models\LocalTourBooking;
 use App\Models\LocalTourDocument;
 use App\Models\User;
@@ -398,7 +397,7 @@ it('prints a Statement of Account for a local tour booking at the cashier', func
         ->assertSee('₱9,000.00')->assertSee('₱4,000.00')->assertSee('₱5,000.00')->assertSee('OR-88');
 });
 
-it('opens a booking waiting for approval read-only, where the admin approves it with a commission or returns it', function () {
+it('opens a booking waiting for approval read-only, where the admin approves it or returns it', function () {
     $agent = localToursAgent();
     $admin = User::factory()->create(['role' => 'admin']);
     $booking = localTourBooking($agent, ['status' => 'guest_details']);
@@ -411,15 +410,14 @@ it('opens a booking waiting for approval read-only, where the admin approves it 
 
     $this->get(route('local-tours.bookings.show', [$booking, 'preview' => 1]))->assertOk()
         ->assertSee('Nothing here can be changed from this page.')->assertSee('Juan Dela Cruz')->assertSee($booking->tourLabel())
-        ->assertSee('Agent commission (₱)', false)->assertSee(route('admin.local-tour-approvals.approve', ['booking', $booking->id]), false)
+        ->assertDontSee('Agent commission (₱)', false)->assertSee(route('admin.local-tour-approvals.approve', ['booking', $booking->id]), false)
         ->assertSee(route('admin.local-tour-approvals.reject', ['booking', $booking->id]), false)
         ->assertDontSee('Edit details');
 
     $this->from(route('local-tours.bookings.show', [$booking, 'preview' => 1]))
-        ->post(route('admin.local-tour-approvals.approve', ['booking', $booking->id]), ['admin_acknowledged' => 1, 'commission' => '250'])
+        ->post(route('admin.local-tour-approvals.approve', ['booking', $booking->id]), ['admin_acknowledged' => 1])
         ->assertRedirect(route('local-tours.bookings.show', [$booking, 'preview' => 1]))->assertSessionHas('success');
-    expect($booking->fresh()->approval_status)->toBe('approved')
-        ->and((float) AgentCommission::where('desk', 'local_tours')->value('amount'))->toBe(250.0);
+    expect($booking->fresh()->approval_status)->toBe('approved');
 
     // Approved: no more Approve / Return; an agent sees the preview without them either.
     $this->get(route('local-tours.bookings.show', [$booking, 'preview' => 1]))->assertOk()->assertDontSee('Return to the agent');

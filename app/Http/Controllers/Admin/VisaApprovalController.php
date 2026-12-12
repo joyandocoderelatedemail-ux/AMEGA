@@ -8,7 +8,6 @@ use App\Models\VisaApplication;
 use App\Notifications\VisaEditRequestNotification;
 use App\Services\ActivityLogger;
 use App\Support\Approvals;
-use App\Support\Commissions;
 use App\Support\Costing;
 use App\Support\DateRange;
 use Illuminate\Http\RedirectResponse;
@@ -59,7 +58,7 @@ class VisaApprovalController extends Controller
         }
 
         $validated = $request->validate(
-            ['admin_acknowledged' => ['accepted'], 'costing_open' => ['nullable', 'boolean']] + Costing::rules() + Commissions::rules($request->user()),
+            ['admin_acknowledged' => ['accepted'], 'costing_open' => ['nullable', 'boolean']] + Costing::rules(),
             ['admin_acknowledged.accepted' => 'Tick the acknowledgement to confirm you reviewed the details.'] + Costing::messages(),
         );
 
@@ -96,8 +95,6 @@ class VisaApprovalController extends Controller
         }
 
         ActivityLogger::log('Visa Assistance', 'APPROVE', "Approved {$file->reference} (acknowledged as correct by {$request->user()->name})");
-
-        Commissions::record($request, 'visa_assistance', 'file', $file, $file->reference, $file->client_name);
 
         $costed = match (true) {
             ! ($costing['changed'] ?? false) => '',

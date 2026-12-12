@@ -58,7 +58,7 @@ class ImmigrationApprovalController extends Controller
     public function approve(Request $request, string $kind, int $id): RedirectResponse
     {
         $request->validate(
-            ['admin_acknowledged' => ['accepted']] + Commissions::rules($request->user()),
+            ['admin_acknowledged' => ['accepted']],
             ['admin_acknowledged.accepted' => 'Tick the acknowledgement to confirm you reviewed the dates and details.'],
         );
 
@@ -84,8 +84,6 @@ class ImmigrationApprovalController extends Controller
         ])->save();
 
         ActivityLogger::log('Immigration', 'APPROVE', "Approved {$case->reference()} (acknowledged as correct by {$request->user()->name})");
-
-        Commissions::record($request, 'immigration', $kind, $case, $case->reference(), $case->client?->full_name);
 
         return back()->with('success', $case->awaitsCashier()
             ? "{$case->reference()} approved. The agent can print it; it goes to the cashier, and is filed with the BI once a payment is recorded."
@@ -245,9 +243,6 @@ class ImmigrationApprovalController extends Controller
 
         ActivityLogger::log('Immigration', 'APPROVE', "Approved the Visa Extension of '{$client->full_name}' (acknowledged as correct by {$request->user()->name})");
 
-        // The extension's rows are the agent's work: the commission is for whoever sent them, kept on the client's folder.
-        Commissions::record($request, 'immigration', 'extensions', $client, 'Visa Extension', $client->full_name, Approvals::makerOf($rows->first()));
-
         return back()->with('success', "The Visa Extension of {$client->full_name} is approved".match (true) {
             $until !== null => ". The visa is now valid until {$until->format('F j, Y')}.",
             // A row sent back after a payment (an edit) is already with the cashier, or already paid.
@@ -366,6 +361,8 @@ class ImmigrationApprovalController extends Controller
         return [
             'type' => 'file',
             'kind' => 'extensions',
+            // The commissions an admin added to these rows, added up (Admin > Agent Commissions).
+            'commission' => Commissions::total('immigration', ImmigrationCases::EXTENSION, $rows->modelKeys()),
             'id' => $first->immigration_client_id,
             'reference' => $rows->count().' '.($rows->count() === 1 ? 'row' : 'rows').' · #'.$rows->pluck('sequence')->implode(', #'),
             'label' => 'Visa Extension',

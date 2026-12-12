@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * What an admin decided an agent earns on a service they sent, set when the admin approves it.
+ * What an admin decided an agent earns on an approved transaction they sent, added on the Agent Commissions page.
  * Admin eyes only: see App\Support\Commissions.
  */
 class AgentCommission extends Model

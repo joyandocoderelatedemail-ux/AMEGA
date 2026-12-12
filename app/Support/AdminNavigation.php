@@ -89,7 +89,7 @@ class AdminNavigation
                 'items' => [
                     self::item('Dashboard & Analytics', 'layout-dashboard', route('admin.dashboard'), 'dashboard', request()->routeIs('admin.dashboard')),
                     self::item('Expiring Documents', 'calendar-clock', route('admin.expiring-documents.index'), 'dashboard', request()->routeIs('admin.expiring-documents.*')),
-                    self::item('Agent Commissions', 'badge-dollar-sign', route('admin.commissions.index'), null, request()->routeIs('admin.commissions.*'), adminOnly: true),
+                    self::item('Agent Commissions', 'badge-dollar-sign', route('admin.commissions.transactions'), null, request()->routeIs('admin.commissions.*'), adminOnly: true),
                     self::item('Audit Logs', 'activity', route('admin.activity-logs.index'), null, request()->routeIs('admin.activity-logs.*'), adminOnly: true),
                     self::item('Message Templates', 'mail', route('admin.message-templates.index'), null, request()->routeIs('admin.message-templates.*'), adminOnly: true),
                 ],

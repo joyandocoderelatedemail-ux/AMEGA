@@ -669,8 +669,10 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
         // Hand a desk file to another staff member (desk files are private to their owner).
         Route::post('/files/{type}/{id}/owner', [FileOwnerController::class, 'update'])->whereNumber('id')->name('files.owner');
         Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])->name('activity-logs.index');
-        // What agents earned: the commissions set when approving services, totalled. Admins only.
+        // Agents' commissions. Admins only: the approved transactions to add one to, and what each agent earned, totalled.
         Route::get('/commissions', [AdminCommissionController::class, 'index'])->name('commissions.index');
+        Route::get('/commissions/transactions', [AdminCommissionController::class, 'transactions'])->name('commissions.transactions');
+        Route::post('/commissions/{desk}/{kind}/{id}', [AdminCommissionController::class, 'store'])->whereNumber('id')->name('commissions.store');
         Route::get('/activity-logs/stream', [AdminActivityLogController::class, 'stream'])->name('activity-logs.stream');
         // The wording of the messages sent to clients (flight reminder, passport pick-up notice).
         Route::get('/message-templates', [MessageTemplateController::class, 'index'])->name('message-templates.index');

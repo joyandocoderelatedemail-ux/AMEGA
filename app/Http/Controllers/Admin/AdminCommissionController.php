@@ -5,25 +5,83 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AgentCommission;
 use App\Models\User;
+use App\Support\Commissions;
+use App\Support\CommissionTransactions;
 use App\Support\DateRange;
 use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 
 /**
- * The commissions admins set when approving services, added up: per agent, per month and file by file.
+ * Agents' commissions: an admin adds them to approved transactions (transactions, store), and the report adds them up
+ * per agent, per month and file by file (index). Approving is separate, so a specific approver can do it.
  * Admin only (the route sits behind admin.only): nobody else sees what an agent earns.
  */
 class AdminCommissionController extends Controller
 {
     /** The desks a commission can come from, as the page names them. */
-    public const DESKS = [
-        'ticketing' => 'Ticketing',
-        'visa_assistance' => 'Visa Assistance',
-        'srrv' => 'PRA-SRRV',
-        'immigration' => 'Immigration',
-        'local_tours' => 'Local Tours',
-    ];
+    public const DESKS = CommissionTransactions::DESKS;
+
+    /** What the transactions page shows: what still needs a commission, first. */
+    private const STATUSES = ['without' => 'No commission yet', 'with' => 'With a commission', 'all' => 'All transactions'];
+
+    /** The approved transactions of every desk, filtered by service, agent, client and approval date, to add a commission to. */
+    public function transactions(Request $request): View
+    {
+        $status = array_key_exists((string) $request->input('status'), self::STATUSES) ? (string) $request->input('status') : 'without';
+        $desk = array_key_exists((string) $request->input('desk'), self::DESKS) ? (string) $request->input('desk') : '';
+        $search = mb_strtolower(trim((string) $request->input('search')));
+        $range = DateRange::fromRequest($request);
+
+        $amounts = AgentCommission::query()->get(['desk', 'kind', 'file_id', 'amount'])
+            ->mapWithKeys(fn (AgentCommission $c): array => ["{$c->desk}:{$c->kind}:{$c->file_id}" => (float) $c->amount]);
+        $all = CommissionTransactions::rows()
+            ->map(fn (array $row): array => $row + ['commission' => $amounts["{$row['desk']}:{$row['kind']}:{$row['id']}"] ?? null]);
+
+        $rows = $all
+            ->filter(fn (array $row): bool => match ($status) {
+                // A cancelled transaction earns nothing, so it is not waiting for a commission.
+                'without' => $row['commission'] === null && ! $row['cancelled'],
+                'with' => $row['commission'] !== null,
+                default => true,
+            })
+            ->when($request->filled('agent'), fn ($rows) => $rows->where('agent_id', $request->integer('agent')))
+            ->when($search !== '', fn ($rows) => $rows->filter(fn (array $row): bool => str_contains(mb_strtolower($row['reference'].' '.$row['client']), $search)))
+            ->filter(fn (array $row): bool => $range->contains($row['approved_at']));
+
+        $listed = $rows->when($desk !== '', fn ($rows) => $rows->where('desk', $desk))
+            ->sortByDesc(fn (array $row): int => $row['approved_at']?->timestamp ?? 0)->values();
+        $page = LengthAwarePaginator::resolveCurrentPage();
+
+        return view('admin.commissions.transactions', [
+            'transactions' => new LengthAwarePaginator($listed->forPage($page, 25), $listed->count(), 25, $page, ['path' => $request->url(), 'query' => $request->query()]),
+            'desk' => $desk,
+            'desks' => self::DESKS,
+            'deskCounts' => $rows->countBy('desk'),
+            'status' => $status,
+            'statuses' => self::STATUSES,
+            'agents' => CommissionTransactions::agentNames($all),
+        ]);
+    }
+
+    /** Add the commission of one approved transaction, or change it. */
+    public function store(Request $request, string $desk, string $kind, int $id): RedirectResponse
+    {
+        $transaction = CommissionTransactions::find($desk, $kind, $id) ?? abort(404);
+
+        $validated = $request->validate(['commission' => ['required', 'numeric', 'min:0', 'max:99999999.99']], [
+            'commission.required' => 'Enter the commission.',
+            'commission.numeric' => 'Enter the commission as an amount.',
+            'commission.min' => 'The commission cannot be negative.',
+            'commission.max' => 'That commission is too large.',
+        ]);
+
+        $commission = Commissions::set($request->user(), $transaction, (float) $validated['commission']);
+
+        return back()->with('success', '₱'.number_format((float) $commission->amount, 2).' commission saved for '.($commission->agent?->name ?? 'the agent')." on {$transaction['reference']}.");
+    }
 
     public function index(Request $request): View
     {

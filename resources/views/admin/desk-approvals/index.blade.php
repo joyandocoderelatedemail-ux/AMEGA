@@ -129,13 +129,6 @@
                                 @if (! empty($item['costing']) && ! ($item['payout'] ?? false))
                                     @include('admin.desk-approvals._costing', ['costing' => $item['costing']])
                                 @endif
-                                @if (\App\Support\Commissions::visibleTo(auth()->user()) && ! ($item['payout'] ?? false))
-                                <label class="flex items-center gap-2 text-sm text-slate-700">
-                                    <span>Agent commission (₱)</span>
-                                    <input type="number" name="commission" min="0" step="0.01" placeholder="0.00" aria-label="Agent commission in pesos (only admins see this)"
-                                           class="w-32 h-9 rounded-lg border border-slate-300 px-3 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-navy-600">
-                                </label>
-                                @endif
                                 <label class="flex items-center gap-2 text-sm text-slate-700">
                                     <input type="checkbox" name="admin_acknowledged" value="1" class="w-4 h-4 rounded border-slate-300">
                                     {{ ($item['payout'] ?? false) ? 'I checked the visa fee amount and that the client has paid; AMEGA may pay it.' : 'I reviewed the dates and details and they are correct.' }}

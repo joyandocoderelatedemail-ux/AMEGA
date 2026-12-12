@@ -50,7 +50,7 @@ runs `php artisan migrate --force`, and runs `php artisan optimize:clear`.
 
 - Home page loads with its styling; **Our Core Services** shows 8 cards; **Cruise Packages** is in the menu.
 - A package page shows its dates and slots.
-- Sign in as admin: **Approvals** open, the approve form shows **Agent commission (₱)**, **Reports > Agent Commissions** opens.
+- Sign in as admin: **Approvals** open, **Reports > Agent Commissions** lists the approved transactions with **Add commission**.
 - Sign in as the cashier: a booking's payment page shows **Payment type** (Full payment / Terms) and **Statement of Account**.
 - Send a test inquiry from the contact form; it appears under **Inquiries**.
 - The daily scheduler still runs: the cPanel cron `php artisan schedule:run` every minute is in place.

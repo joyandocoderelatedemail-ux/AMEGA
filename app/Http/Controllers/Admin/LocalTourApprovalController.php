@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\LocalTourBooking;
 use App\Services\ActivityLogger;
 use App\Support\Approvals;
-use App\Support\Commissions;
 use App\Support\DateRange;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,7 +50,7 @@ class LocalTourApprovalController extends Controller
     public function approve(Request $request, string $kind, int $id): RedirectResponse
     {
         $request->validate(
-            ['admin_acknowledged' => ['accepted']] + Commissions::rules($request->user()),
+            ['admin_acknowledged' => ['accepted']],
             ['admin_acknowledged.accepted' => 'Tick the acknowledgement to confirm you reviewed the details.'],
         );
 
@@ -73,8 +72,6 @@ class LocalTourApprovalController extends Controller
         ])->save();
 
         ActivityLogger::log('Local Tours', 'APPROVE', "Approved {$booking->reference} (acknowledged as correct by {$request->user()->name})");
-
-        Commissions::record($request, 'local_tours', 'booking', $booking, $booking->reference, $booking->lead_guest_name);
 
         return back()->with('success', "{$booking->reference} approved. The agent can book with the supplier and the cashier can take payment.");
     }

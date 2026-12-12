@@ -12,13 +12,14 @@
 
 @section('content')
 <div class="space-y-6">
+    @include('admin.commissions._tabs')
 
     {{-- Admin eyes only. --}}
     <div class="bg-white rounded-3xl p-6 border border-gray-200 shadow-card space-y-4">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
                 <h2 class="font-heading text-xl font-bold text-dark">What each agent earned</h2>
-                <p class="text-xs text-dark/50">The commissions you set when approving a service, added up. Only admins can see this page.</p>
+                <p class="text-xs text-dark/50">The commissions you added to approved transactions, added up. Only admins can see this page.</p>
             </div>
             <form method="GET" action="{{ route('admin.commissions.index') }}" class="flex flex-wrap items-center gap-2.5">
                 <select name="agent" onchange="this.form.submit()" class="{{ $control }}" aria-label="Agent">
@@ -39,7 +40,7 @@
                            class="w-48 pl-9 pr-4 py-2 rounded-xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-primary">
                     <i data-lucide="search" class="w-4 h-4 text-dark/40 absolute left-3 top-2.5"></i>
                 </div>
-                <x-date-range label="Approved" inputClass="py-2 px-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-dark focus:outline-none focus:ring-2 focus:ring-primary" buttonClass="py-2 px-3 rounded-xl bg-navy text-white text-xs font-bold hover:bg-primary" />
+                <x-date-range label="Added" inputClass="py-2 px-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-dark focus:outline-none focus:ring-2 focus:ring-primary" buttonClass="py-2 px-3 rounded-xl bg-navy text-white text-xs font-bold hover:bg-primary" />
                 @if ($filtered)
                     <a href="{{ route('admin.commissions.index') }}" class="text-xs font-bold text-dark/60 hover:text-dark">Clear</a>
                 @endif
@@ -130,7 +131,7 @@
             <table class="w-full text-left text-xs">
                 <thead>
                     <tr class="border-b border-gray-200 text-dark font-extrabold uppercase tracking-wider">
-                        <th class="pb-3 px-3">Approved</th>
+                        <th class="pb-3 px-3">Added</th>
                         <th class="pb-3 px-3">Agent</th>
                         <th class="pb-3 px-3">Service</th>
                         <th class="pb-3 px-3">Client</th>
@@ -154,7 +155,7 @@
                     @empty
                         <tr>
                             <td colspan="6" class="py-12 text-center text-dark/40 font-medium">
-                                {{ $filtered ? 'No commissions match these filters.' : 'No commissions yet. Set one in the Agent commission box when you approve a service.' }}
+                                {{ $filtered ? 'No commissions match these filters.' : 'No commissions yet. Add one on the Transactions page.' }}
                             </td>
                         </tr>
                     @endforelse

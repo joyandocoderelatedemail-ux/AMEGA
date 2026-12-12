@@ -5,8 +5,7 @@
 @php
     /**
      * A booking read-only, as an approver reviews it (from Local Tour Approvals): the tour, guests, trip and price as
-     * quoted, and the files on the booking. The approver approves it (with the agent's commission, for an admin) or
-     * returns it here, as on the Immigration, Visa and SRRV previews.
+     * quoted, and the files on the booking. The approver approves it or returns it here, as on the Immigration, Visa and SRRV previews.
      */
     $user = auth()->user();
     $canApprove = $user->can('local_tours.approve') && $booking->isAwaitingApproval();
@@ -55,13 +54,6 @@
         @if ($canApprove)
             <form x-show="mode === 'approve'" style="display: none" method="POST" action="{{ route('admin.local-tour-approvals.approve', ['booking', $booking->id]) }}" class="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 border border-slate-200 px-4 py-2.5">
                 @csrf
-                @if (\App\Support\Commissions::visibleTo($user))
-                    <label class="flex items-center gap-2 text-xs font-semibold">
-                        <span>Agent commission (₱)</span>
-                        <input type="number" name="commission" min="0" step="0.01" placeholder="0.00" aria-label="Agent commission in pesos (only admins see this)"
-                               class="w-32 h-9 rounded-lg border border-slate-300 px-3 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-navy-600">
-                    </label>
-                @endif
                 <label class="flex items-center gap-2 text-xs font-semibold">
                     <input type="checkbox" name="admin_acknowledged" value="1" class="w-4 h-4 rounded">
                     I reviewed the quotation and guest details and they are correct.

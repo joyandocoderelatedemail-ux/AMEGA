@@ -2,13 +2,15 @@
 
 use App\Models\AgentCommission;
 use App\Models\ImmigrationClient;
+use App\Models\ImmigrationPetition;
+use App\Models\LocalTourBooking;
 use App\Models\SrrvApplication;
 use App\Models\StaffRole;
 use App\Models\TicketBooking;
 use App\Models\User;
 use App\Models\VisaApplication;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -70,190 +72,193 @@ function commissionSupervisor(): User
     return $user->refresh();
 }
 
-test('an admin sets the commission of the agent who sent a ticket booking when approving it', function () {
-    $agent = User::factory()->create(['role' => 'ticketing', 'name' => 'Ana Agent']);
-    $admin = User::factory()->create(['role' => 'admin']);
-    User::factory()->create(['role' => 'admin']);   // a second approver, so nobody self-approves
-    $ticket = commissionPendingTicket($agent);
+/** One approved transaction of each desk, sent by $agent. */
+function commissionApproved(User $agent): array
+{
+    $approved = ['approval_status' => 'approved', 'reviewed_at' => now()];
+    $tour = LocalTourBooking::create(['reference' => 'LT-77', 'tour' => 'puning', 'status' => 'supplier', 'lead_guest_name' => 'Ana Cruz', 'created_by' => $agent->id]);
+    $case = ImmigrationPetition::create(['immigration_client_id' => commissionImmigrationSheet()->id, 'type' => 'ecc', 'details' => ['ecc_kind' => 'ecc'], 'created_by' => $agent->id]);
+    $files = [
+        'ticketing' => commissionPendingTicket($agent), 'visa_assistance' => commissionPendingVisa($agent), 'srrv' => commissionPendingSrrv($agent),
+        'immigration' => $case, 'local_tours' => $tour,
+    ];
 
-    $this->actingAs($admin)->get(route('admin.ticket-approvals.show', $ticket))->assertOk()
-        ->assertSee('Agent commission (₱)', false)->assertSee('For Ana Agent, who sent this booking.');
+    return array_map(function ($file) use ($approved) {
+        $file->forceFill($approved)->save();
 
-    $this->actingAs($admin)->post(route('admin.ticket-approvals.approve', $ticket), ['admin_acknowledged' => 1, 'commission' => '750.50'])
-        ->assertSessionHasNoErrors()->assertSessionHas('success');
-
-    $commission = AgentCommission::firstOrFail();
-    expect($ticket->fresh()->approval_status)->toBe('approved')
-        ->and($commission->desk)->toBe('ticketing')->and($commission->kind)->toBe('ticket')->and($commission->file_id)->toBe($ticket->id)
-        ->and($commission->agent_id)->toBe($agent->id)->and((float) $commission->amount)->toBe(750.5)
-        ->and($commission->set_by)->toBe($admin->id)
-        ->and($commission->reference)->toBe($ticket->booking_reference)->and($commission->client_name)->toBe('Juan Dela Cruz');
-
-    // The admin sees it on the approved booking.
-    $this->actingAs($admin)->get(route('admin.ticket-approvals.show', $ticket))->assertOk()
-        ->assertSee('Agent commission:')->assertSee('₱750.50', false)->assertSee('for Ana Agent', false);
-});
-
-test('approving without a commission is fine and records nothing', function () {
-    $agent = User::factory()->create(['role' => 'ticketing']);
-    $admin = User::factory()->create(['role' => 'admin']);
-    User::factory()->create(['role' => 'admin']);
-    $ticket = commissionPendingTicket($agent);
-
-    $this->actingAs($admin)->post(route('admin.ticket-approvals.approve', $ticket), ['admin_acknowledged' => 1, 'commission' => ''])
-        ->assertSessionHasNoErrors()->assertSessionHas('success');
-
-    expect($ticket->fresh()->approval_status)->toBe('approved')->and(AgentCommission::count())->toBe(0);
-});
-
-test('the commission is an amount only: text and negatives are refused and the booking stays pending', function () {
-    $agent = User::factory()->create(['role' => 'ticketing']);
-    $admin = User::factory()->create(['role' => 'admin']);
-    User::factory()->create(['role' => 'admin']);
-    $ticket = commissionPendingTicket($agent);
-
-    foreach (['abc', '-50', '1e999'] as $bad) {
-        $this->actingAs($admin)->post(route('admin.ticket-approvals.approve', $ticket), ['admin_acknowledged' => 1, 'commission' => $bad])
-            ->assertSessionHasErrors('commission');
-    }
-
-    expect($ticket->fresh()->approval_status)->toBe('pending')->and(AgentCommission::count())->toBe(0);
-});
-
-test('a supervisor who may approve never sees the commission box and cannot set one', function () {
-    $agent = User::factory()->create(['role' => 'ticketing']);
-    $boss = commissionSupervisor();
-    $ticket = commissionPendingTicket($agent);
-
-    $this->actingAs($boss)->get(route('admin.ticket-approvals.show', $ticket))->assertOk()
-        ->assertSee('Approve for payment')->assertDontSee('Agent commission', false)->assertDontSee('name="commission"', false);
-
-    // Even a hand-made request is ignored.
-    $this->actingAs($boss)->post(route('admin.ticket-approvals.approve', $ticket), ['admin_acknowledged' => 1, 'commission' => '999'])
-        ->assertSessionHasNoErrors()->assertSessionHas('success');
-
-    expect($ticket->fresh()->approval_status)->toBe('approved')->and(AgentCommission::count())->toBe(0);
-});
-
-test('a supervisor does not see commissions an admin set, on any approvals page', function () {
-    $agent = User::factory()->create(['role' => 'ticketing']);
-    $boss = commissionSupervisor();
-    $admin = User::factory()->create(['role' => 'admin']);
-    $ticket = commissionPendingTicket($agent);
-    $this->actingAs($admin)->post(route('admin.ticket-approvals.approve', $ticket), ['admin_acknowledged' => 1, 'commission' => '1234'])->assertSessionHasNoErrors();
-
-    $visaOfficer = User::factory()->create(['role' => 'visa_assistance']);
-    $visa = commissionPendingVisa($visaOfficer);
-    $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['file', $visa->id]), ['admin_acknowledged' => 1, 'commission' => '321'])->assertSessionHasNoErrors();
-
-    $this->actingAs($boss)->get(route('admin.ticket-approvals.show', $ticket))->assertOk()->assertDontSee('1,234.00', false)->assertDontSee('Agent commission', false);
-    $this->actingAs($boss)->get(route('admin.visa-approvals.index', ['tab' => 'approved']))->assertOk()
-        ->assertSee($visa->reference)->assertDontSee('Agent commission', false)->assertDontSee('₱321.00', false);
-});
-
-test('visa assistance approvals record the commission for the officer who sent the file', function () {
-    $officer = User::factory()->create(['role' => 'visa_assistance', 'name' => 'Vera Visa']);
-    $admin = User::factory()->create(['role' => 'admin']);
-    User::factory()->create(['role' => 'admin']);
-    $file = commissionPendingVisa($officer);
-
-    $this->actingAs($admin)->get(route('admin.visa-approvals.index'))->assertOk()->assertSee('Agent commission (₱)', false);
-
-    $this->actingAs($admin)->post(route('admin.visa-approvals.approve', ['file', $file->id]), ['admin_acknowledged' => 1, 'commission' => 400])
-        ->assertSessionHasNoErrors()->assertSessionHas('success');
-
-    $commission = AgentCommission::firstOrFail();
-    expect($commission->desk)->toBe('visa_assistance')->and($commission->kind)->toBe('file')->and($commission->file_id)->toBe($file->id)->and($commission->agent_id)->toBe($officer->id)
-        ->and((float) $commission->amount)->toBe(400.0)->and($commission->reference)->toBe($file->reference);
-
-    // On the Approved tab the admin sees the amount next to the file.
-    $this->actingAs($admin)->get(route('admin.visa-approvals.index', ['tab' => 'approved']))->assertOk()
-        ->assertSee($file->reference)->assertSee('Agent commission ₱400.00', false);
-});
-
-test('srrv approvals record the commission for the officer who sent the file', function () {
-    $officer = User::factory()->create(['role' => 'srrv']);
-    $admin = User::factory()->create(['role' => 'admin']);
-    User::factory()->create(['role' => 'admin']);
-    $file = commissionPendingSrrv($officer);
-
-    // The file's preview (Open, then Approve) asks for it too, as the ticketing approval does; the agent never sees it.
-    $preview = route('srrv.applications.edit', [$file, 'preview' => 1]);
-    $this->actingAs($admin)->get($preview)->assertOk()
-        ->assertSee('Agent commission (₱)', false)->assertSee('name="commission"', false)->assertSee("For {$officer->name}, who sent this file.");
-    $this->actingAs($officer)->get($preview)->assertOk()->assertDontSee('Agent commission (₱)', false);
-
-    $this->actingAs($admin)->post(route('admin.srrv-approvals.approve', ['application', $file->id]), ['admin_acknowledged' => 1, 'commission' => '250'])
-        ->assertSessionHasNoErrors()->assertSessionHas('success');
-
-    $commission = AgentCommission::firstOrFail();
-    expect($commission->desk)->toBe('srrv')->and($commission->kind)->toBe('application')->and($commission->agent_id)->toBe($officer->id)
-        ->and((float) $commission->amount)->toBe(250.0)->and($commission->client_name)->toBe('Ramon Cruz');
-
-    $this->actingAs($admin)->get(route('admin.srrv-approvals.index', ['tab' => 'approved']))->assertOk()
-        ->assertSee('Agent commission ₱250.00', false);
-});
-
-test('a returned file records no commission', function () {
-    $agent = User::factory()->create(['role' => 'ticketing']);
-    $admin = User::factory()->create(['role' => 'admin']);
-    User::factory()->create(['role' => 'admin']);
-    $ticket = commissionPendingTicket($agent);
-
-    $this->actingAs($admin)->post(route('admin.ticket-approvals.reject', $ticket), ['review_note' => 'Wrong dates', 'commission' => '500']);
-
-    expect($ticket->fresh()->approval_status)->toBe('rejected')->and(AgentCommission::count())->toBe(0);
-});
+        return $file->fresh();
+    }, $files);
+}
 
 function commissionImmigrationSheet(): ImmigrationClient
 {
-    return ImmigrationClient::create(['last_name' => 'Kim', 'given_name' => 'Minjun', 'passport_number' => 'M123456', 'nationality' => 'Korean', 'visa_expiry_date' => '2026-10-21']);
+    return ImmigrationClient::create(['last_name' => 'Kim', 'given_name' => 'Minjun', 'passport_number' => 'M'.fake()->unique()->numerify('######'), 'nationality' => 'Korean', 'visa_expiry_date' => '2026-10-21']);
 }
 
-test('immigration approvals record the commission for the agent who sent the case, and the folder\'s extension', function () {
-    Notification::fake();
-    $agent = User::factory()->create(['role' => 'agent', 'allowed_pages' => ['immigration'], 'name' => 'Ivy Immigration']);
+test('approving never asks an admin for a commission, and ignores one that is sent', function () {
+    $agent = User::factory()->create(['role' => 'ticketing']);
     $admin = User::factory()->create(['role' => 'admin']);
+    User::factory()->create(['role' => 'admin']);   // a second approver, so nobody self-approves
+    $ticket = commissionPendingTicket($agent);
+    $visa = commissionPendingVisa($agent);
+    $srrv = commissionPendingSrrv($agent);
 
-    // An ECC the agent saved, waiting for the admin.
-    $sheet = commissionImmigrationSheet();
-    $this->actingAs($agent)->put(route('admin.client-sheets.update', $sheet), [
-        'service' => 'ecc', 'last_name' => 'Kim', 'given_name' => 'Minjun', 'acknowledgement_required' => 1, 'acknowledged' => 1, 'then' => 'stay',
-        'petition' => ['details' => ['ecc_kind' => 'ecc']],
-    ])->assertSessionHasNoErrors();
-    $case = $sheet->fresh()->openPetition('ecc');
+    $this->actingAs($admin);
+    foreach ([route('admin.ticket-approvals.show', $ticket), route('admin.visa-approvals.index'), route('admin.srrv-approvals.index'),
+        route('srrv.applications.edit', [$srrv, 'preview' => 1]), route('admin.immigration-approvals.index'), route('admin.local-tour-approvals.index')] as $url) {
+        $this->get($url)->assertOk()->assertDontSee('name="commission"', false)->assertDontSee('Agent commission (₱)', false);
+    }
 
-    $this->actingAs($admin)->get(route('admin.immigration-approvals.index'))->assertOk()->assertSee('Agent commission (₱)', false);
+    $this->post(route('admin.ticket-approvals.approve', $ticket), ['admin_acknowledged' => 1, 'commission' => '500'])->assertSessionHas('success');
+    $this->post(route('admin.visa-approvals.approve', ['file', $visa->id]), ['admin_acknowledged' => 1, 'commission' => '500'])->assertSessionHas('success');
+    $this->post(route('admin.srrv-approvals.approve', ['application', $srrv->id]), ['admin_acknowledged' => 1, 'commission' => '500'])->assertSessionHas('success');
 
-    $this->actingAs($admin)->post(route('admin.immigration-approvals.approve', ['ecc', $case->id]), ['admin_acknowledged' => 1, 'commission' => '300'])
-        ->assertSessionHasNoErrors()->assertSessionHas('success');
-
-    $commission = AgentCommission::where('desk', 'immigration')->where('kind', 'ecc')->firstOrFail();
-    expect($commission->file_id)->toBe($case->id)->and($commission->agent_id)->toBe($agent->id)->and((float) $commission->amount)->toBe(300.0)
-        ->and($commission->client_name)->toBe('Minjun Kim');
-
-    $this->actingAs($admin)->get(route('admin.immigration-approvals.index', ['tab' => 'approved']))->assertOk()->assertSee('Agent commission ₱300.00', false);
+    expect($ticket->fresh()->approval_status)->toBe('approved')->and($visa->fresh()->approval_status)->toBe('approved')
+        ->and($srrv->fresh()->approval_status)->toBe('approved')->and(AgentCommission::count())->toBe(0);
 });
 
-test('a Visa Extension approval records the commission for the agent who sent it, kept on the client\'s folder', function () {
-    Notification::fake();
-    $agent = User::factory()->create(['role' => 'agent', 'allowed_pages' => ['immigration'], 'name' => 'Ivy Immigration']);
+test('a transaction a supervisor approved is listed for the admin, who adds the commission of the agent who sent it', function () {
+    $agent = User::factory()->create(['role' => 'ticketing', 'name' => 'Ana Agent']);
     $admin = User::factory()->create(['role' => 'admin']);
+    $boss = commissionSupervisor();
+    $ticket = commissionPendingTicket($agent);
+    $url = route('admin.commissions.transactions');
 
+    $listed = "data-transaction=\"ticketing-ticket-{$ticket->id}\"";
+
+    // Still waiting for approval: not listed.
+    $this->actingAs($admin)->get($url)->assertOk()->assertDontSee($listed, false);
+    $this->actingAs($boss)->post(route('admin.ticket-approvals.approve', $ticket), ['admin_acknowledged' => 1])->assertSessionHas('success');
+
+    $this->actingAs($admin)->get($url)->assertOk()->assertSee($ticket->booking_reference)->assertSee('Ana Agent')->assertSee('by Sam Supervisor')->assertSee('Add commission');
+    $this->post(route('admin.commissions.store', ['ticketing', 'ticket', $ticket->id]), ['commission' => '750.50'])->assertSessionHasNoErrors()->assertSessionHas('success');
+
+    $commission = AgentCommission::sole();
+    expect($commission->agent_id)->toBe($agent->id)->and((float) $commission->amount)->toBe(750.5)->and($commission->set_by)->toBe($admin->id)
+        ->and($commission->reference)->toBe($ticket->booking_reference)->and($commission->client_name)->toBe('Juan Dela Cruz');
+
+    // It leaves the list of those still without one, and can be changed where it is listed.
+    $this->get($url)->assertOk()->assertDontSee($listed, false);
+    $this->get($url.'?status=with')->assertOk()->assertSee($ticket->booking_reference)->assertSee('₱750.50', false);
+    $this->post(route('admin.commissions.store', ['ticketing', 'ticket', $ticket->id]), ['commission' => '900'])->assertSessionHasNoErrors();
+    expect((float) AgentCommission::sole()->amount)->toBe(900.0);
+
+    // The admin still sees it on the approved booking.
+    $this->get(route('admin.ticket-approvals.show', $ticket))->assertOk()->assertSee('Agent commission:')->assertSee('₱900.00', false);
+});
+
+test('the transactions are filtered by service, and each service takes a commission', function () {
+    $agent = User::factory()->create(['role' => 'agent', 'name' => 'Ana Agent']);
+    $admin = User::factory()->create(['role' => 'admin']);
+    $files = commissionApproved($agent);
+    $reference = fn ($file) => $file instanceof TicketBooking ? $file->booking_reference : ($file instanceof ImmigrationPetition ? $file->reference() : $file->reference);
+    $kinds = ['ticketing' => 'ticket', 'visa_assistance' => 'file', 'srrv' => 'application', 'immigration' => 'ecc', 'local_tours' => 'booking'];
+
+    $this->actingAs($admin);
+    $all = $this->get(route('admin.commissions.transactions'))->assertOk();
+    foreach ($files as $desk => $file) {
+        $all->assertSee($reference($file));
+        $page = $this->get(route('admin.commissions.transactions', ['desk' => $desk]))->assertOk()->assertSee("data-transaction=\"{$desk}-{$kinds[$desk]}-{$file->id}\"", false);
+        expect(substr_count($page->getContent(), 'data-transaction='))->toBe(1);
+
+        $this->post(route('admin.commissions.store', [$desk, $kinds[$desk], $file->id]), ['commission' => 100])->assertSessionHasNoErrors();
+        $saved = AgentCommission::where('desk', $desk)->sole();
+        expect($saved->kind)->toBe($kinds[$desk])->and($saved->file_id)->toBe($file->id)->and($saved->agent_id)->toBe($agent->id)->and($saved->reference)->toBe($reference($file));
+    }
+
+    $this->get(route('admin.commissions.transactions'))->assertOk()->assertSee('Every approved transaction has a commission.');
+    $this->get(route('admin.commissions.index'))->assertOk()->assertSee('₱500.00', false);
+});
+
+test('the transactions are filtered by agent, client and approval date, and a cancelled one is not waiting for a commission', function () {
+    $ana = User::factory()->create(['role' => 'ticketing', 'name' => 'Ana Agent']);
+    $ben = User::factory()->create(['role' => 'ticketing', 'name' => 'Ben Agent']);
+    $admin = User::factory()->create(['role' => 'admin']);
+    $make = function (User $agent, string $client, string $on, string $status = 'pending') {
+        $ticket = commissionPendingTicket($agent);
+        $ticket->forceFill(['approval_status' => 'approved', 'reviewed_at' => $on, 'contact_name' => $client, 'status' => $status])->save();
+
+        return $ticket->booking_reference;
+    };
+    $first = $make($ana, 'Maria Santos', '2026-10-05 10:00');
+    $second = $make($ben, 'Jose Rizal', '2026-11-05 10:00');
+    $cancelled = $make($ben, 'Gone Guest', '2026-11-06 10:00', 'cancelled');
+    $url = fn (array $query) => route('admin.commissions.transactions', $query);
+
+    $this->actingAs($admin);
+    $this->get($url([]))->assertOk()->assertSee($first)->assertSee($second)->assertDontSee($cancelled);
+    $this->get($url(['status' => 'all']))->assertOk()->assertSee($cancelled)->assertSee('Cancelled');
+    $this->get($url(['agent' => $ana->id]))->assertOk()->assertSee($first)->assertDontSee($second);
+    $this->get($url(['search' => 'rizal']))->assertOk()->assertSee($second)->assertDontSee($first);
+    $this->get($url(['from' => '2026-10-01', 'to' => '2026-10-31']))->assertOk()->assertSee($first)->assertDontSee($second);
+});
+
+test('a commission is an amount only, and only for an approved transaction', function () {
+    $agent = User::factory()->create(['role' => 'ticketing']);
+    $admin = User::factory()->create(['role' => 'admin']);
+    $ticket = commissionPendingTicket($agent);
+    $store = route('admin.commissions.store', ['ticketing', 'ticket', $ticket->id]);
+
+    $this->actingAs($admin)->post($store, ['commission' => 100])->assertNotFound();
+    $ticket->forceFill(['approval_status' => 'approved', 'reviewed_at' => now()])->save();
+
+    foreach (['', 'abc', '-50', '1e999'] as $bad) {
+        $this->post($store, ['commission' => $bad])->assertSessionHasErrors('commission');
+    }
+    $this->post(route('admin.commissions.store', ['ticketing', 'file', $ticket->id]), ['commission' => 100])->assertNotFound();
+    $this->post(route('admin.commissions.store', ['nothing', 'ticket', $ticket->id]), ['commission' => 100])->assertNotFound();
+    expect(AgentCommission::count())->toBe(0);
+});
+
+test('only an admin opens the page or adds a commission, and a supervisor sees none on the approvals', function () {
+    $agent = User::factory()->create(['role' => 'ticketing']);
+    $boss = commissionSupervisor();
+    $admin = User::factory()->create(['role' => 'admin']);
+    $ticket = commissionPendingTicket($agent);
+    $ticket->forceFill(['approval_status' => 'approved', 'reviewed_at' => now()])->save();
+    $store = route('admin.commissions.store', ['ticketing', 'ticket', $ticket->id]);
+
+    foreach ([$boss, $agent] as $user) {
+        expect($this->actingAs($user)->get(route('admin.commissions.transactions'))->status())->not->toBe(200);
+        $this->post($store, ['commission' => 999]);
+    }
+    expect(AgentCommission::count())->toBe(0);
+
+    $this->actingAs($admin)->post($store, ['commission' => 1234])->assertSessionHasNoErrors();
+    $this->get(route('admin.commissions.index'))->assertOk()->assertSee('₱1,234.00', false);
+    $this->actingAs($boss)->get(route('admin.ticket-approvals.show', $ticket))->assertOk()->assertDontSee('1,234.00', false)->assertDontSee('Agent commission', false);
+});
+
+test('each Visa Extension of a client keeps its own commission', function () {
+    $agent = User::factory()->create(['role' => 'agent', 'allowed_pages' => ['immigration']]);
+    $admin = User::factory()->create(['role' => 'admin']);
     $folder = commissionImmigrationSheet();
-    $this->actingAs($agent)->put(route('admin.client-sheets.update', $folder), [
-        'last_name' => 'Kim', 'given_name' => 'Minjun', 'visa_expiry_date' => '2026-10-21', 'acknowledgement_required' => 1, 'acknowledged' => 1, 'then' => 'stay',
-        'extensions' => [1 => ['extension_date' => '2026-10-15', 'estimated_cost' => 2930, 'amount_paid' => 1000, 'duration' => '29 days']],
-        'extension_payment' => ['payment_type' => 'downpayment'],
-    ])->assertSessionHasNoErrors();
+    $row = fn (int $sequence, string $on) => tap($folder->extensions()->create(['sequence' => $sequence, 'extension_date' => $on, 'estimated_cost' => 2930]))
+        ->forceFill(['approval_status' => 'approved', 'reviewed_at' => $on, 'acknowledged_by' => $agent->id])->save();
+    $row(1, '2026-10-15');
+    $row(2, '2026-11-15');
+    [$first, $second] = $folder->extensions()->orderBy('sequence')->get()->all();
 
-    // The admin can also approve from the client sheet itself, and sets the commission there too.
-    $this->actingAs($admin)->get(route('admin.client-sheets.edit', ['client_sheet' => $folder, 'preview' => 1]))->assertOk()->assertSee('Agent commission (₱)', false);
+    $this->actingAs($admin)->get(route('admin.commissions.transactions', ['desk' => 'immigration']))->assertOk()->assertSee($first->reference())->assertSee($second->reference());
+    $this->post(route('admin.commissions.store', ['immigration', 'extension', $first->id]), ['commission' => 100])->assertSessionHasNoErrors();
+    $this->post(route('admin.commissions.store', ['immigration', 'extension', $second->id]), ['commission' => 150.25])->assertSessionHasNoErrors();
 
-    $this->actingAs($admin)->post(route('admin.immigration-approvals.approve', ['extensions', $folder->id]), ['admin_acknowledged' => 1, 'commission' => '150.25'])
-        ->assertSessionHasNoErrors()->assertSessionHas('success');
+    expect(AgentCommission::orderBy('file_id')->pluck('amount')->map(fn ($a) => (float) $a)->all())->toBe([100.0, 150.25])->and(AgentCommission::first()->agent_id)->toBe($agent->id);
+    $this->get(route('admin.immigration-approvals.index', ['tab' => 'approved']))->assertOk()->assertSee('Agent commission ₱250.25', false);
+});
 
-    $extension = AgentCommission::where('desk', 'immigration')->where('kind', 'extensions')->firstOrFail();
-    expect($extension->file_id)->toBe($folder->id)->and($extension->agent_id)->toBe($agent->id)->and((float) $extension->amount)->toBe(150.25)
-        ->and($extension->reference)->toBe('Visa Extension');
+test('an extension commission saved on the folder moves to the row it was earned on, and can move back', function () {
+    $folder = commissionImmigrationSheet();
+    foreach ([1 => '2026-10-15 09:00:00', 2 => '2026-11-15 09:00:00'] as $sequence => $on) {
+        $folder->extensions()->create(['sequence' => $sequence, 'extension_date' => substr($on, 0, 10)])->forceFill(['approval_status' => 'approved', 'reviewed_at' => $on])->save();
+    }
+    $saved = AgentCommission::create(['desk' => 'immigration', 'kind' => 'extensions', 'file_id' => $folder->id, 'amount' => 80, 'reference' => 'Visa Extension']);
+    DB::table('agent_commissions')->where('id', $saved->id)->update(['created_at' => '2026-10-15 09:00:01', 'updated_at' => '2026-11-15 09:00:01']);
+    $migration = require database_path('migrations/2026_12_12_120000_keep_extension_commissions_per_ledger_row.php');
+
+    $migration->up();
+    expect($saved->fresh()->kind)->toBe('extension')->and($saved->fresh()->file_id)->toBe($folder->extensions()->where('sequence', 2)->value('id'));
+
+    $migration->down();
+    expect($saved->fresh()->kind)->toBe('extensions')->and($saved->fresh()->file_id)->toBe($folder->id);
 });

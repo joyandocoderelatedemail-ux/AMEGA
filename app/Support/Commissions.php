@@ -5,16 +5,14 @@ namespace App\Support;
 use App\Models\AgentCommission;
 use App\Models\User;
 use App\Services\ActivityLogger;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
 /**
- * The agent's commission on a service, typed in as an amount by an admin when approving it.
+ * The agent's commission on an approved transaction, typed in as an amount by an admin on the Agent Commissions page.
  *
- * Only an admin sees or sets it: a supervisor who holds the Approve permission approves without it,
- * and the field is not even shown to them. It is recorded against the agent who sent the file
- * (Approvals::makerOf), so it follows the person who did the work.
+ * Only an admin sees or sets it. Approving is a separate job, often a specific approver's and not an admin's, so no
+ * approval form asks for it. It is recorded against the agent who sent the file (Approvals::makerOf), so it follows
+ * the person who did the work.
  */
 class Commissions
 {
@@ -28,44 +26,28 @@ class Commissions
     }
 
     /**
-     * Validation for the commission box on an approve form: an amount, never negative. Anyone but an admin
-     * has no such field, so nothing they send is validated or kept.
+     * Keep the commission an admin typed for a transaction, in place of an earlier amount; 0 means none is paid on it.
      *
-     * @return array<string, array<int, string>>
+     * @param  array<string, mixed>  $transaction  a row of CommissionTransactions
      */
-    public static function rules(?User $user): array
+    public static function set(User $admin, array $transaction, float $amount): AgentCommission
     {
-        return self::visibleTo($user) ? ['commission' => ['nullable', 'numeric', 'min:0', 'max:99999999.99']] : [];
-    }
+        $amount = round($amount, 2);
+        $key = ['desk' => $transaction['desk'], 'kind' => $transaction['kind'], 'file_id' => $transaction['id']];
+        $before = AgentCommission::where($key)->value('amount');
 
-    /**
-     * Keep the commission an admin typed when approving $file. Left blank, nothing changes (an earlier
-     * amount stays); typing 0 records no commission.
-     *
-     * @param  string  $desk  ticketing, visa_assistance, srrv or immigration
-     * @param  string  $kind  the file's kind within the desk (the route's kind, or 'ticket')
-     * @param  int|null  $agentId  the agent the commission is for; defaults to who sent the file
-     */
-    public static function record(Request $request, string $desk, string $kind, Model $file, ?string $reference = null, ?string $client = null, ?int $agentId = null): void
-    {
-        $user = $request->user();
+        $commission = AgentCommission::updateOrCreate($key, [
+            'agent_id' => $transaction['agent_id'], 'amount' => $amount, 'reference' => $transaction['reference'],
+            'client_name' => $transaction['client'], 'set_by' => $admin->id,
+        ]);
 
-        if (! self::visibleTo($user) || ! filled($request->input('commission'))) {
-            return;
-        }
+        unset(self::$loaded[$transaction['desk']]);
 
-        $amount = round((float) $request->input('commission'), 2);
-        $agentId ??= Approvals::makerOf($file);
+        $agent = $transaction['agent_id'] ? User::find($transaction['agent_id'])?->name : null;
+        ActivityLogger::log('Commissions', 'SET', ($before === null ? 'Set a' : 'Changed the ₱'.number_format((float) $before, 2).' commission to a').' ₱'.number_format($amount, 2)
+            .' commission for '.($agent ?? 'the agent').' on '.$transaction['reference'], ['commission_id' => $commission->id]);
 
-        $commission = AgentCommission::updateOrCreate(
-            ['desk' => $desk, 'kind' => $kind, 'file_id' => $file->getKey()],
-            ['agent_id' => $agentId, 'amount' => $amount, 'reference' => $reference, 'client_name' => $client, 'set_by' => $user->id],
-        );
-
-        unset(self::$loaded[$desk]);
-
-        $agent = $agentId ? User::find($agentId)?->name : null;
-        ActivityLogger::log('Commissions', 'SET', 'Set a ₱'.number_format($amount, 2).' commission for '.($agent ?? 'the agent').' on '.($reference ?? "{$desk} #{$file->getKey()}"), ['commission_id' => $commission->id]);
+        return $commission;
     }
 
     /** The commission recorded on a file, or null; one query per desk per request. */
@@ -76,5 +58,17 @@ class Commissions
         $row = self::$loaded[$desk]->get($kind.':'.$fileId);
 
         return $row ? (float) $row->amount : null;
+    }
+
+    /**
+     * The commissions recorded on several files of one kind, added up; null when none has one.
+     *
+     * @param  iterable<int>  $fileIds
+     */
+    public static function total(string $desk, string $kind, iterable $fileIds): ?float
+    {
+        $amounts = collect($fileIds)->map(fn ($id) => self::amount($desk, $kind, $id))->reject(fn ($amount) => $amount === null);
+
+        return $amounts->isEmpty() ? null : round($amounts->sum(), 2);
     }
 }
