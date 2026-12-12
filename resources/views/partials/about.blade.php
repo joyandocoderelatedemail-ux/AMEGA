@@ -31,7 +31,7 @@
             <div class="animate-on-scroll space-y-6">
                 <div class="rounded-2xl overflow-hidden shadow-md border border-gray-100">
                     <div class="aspect-[16/10]">
-                        <img src="{{ \App\Support\WebImage::url('images/services/visa.jpg') }}" alt="AMEGA Travel" loading="lazy" class="w-full h-full object-cover">
+                        <img src="{{ \App\Support\WebImage::url('images/gallery/south-korea-3.jpg') }}" alt="An AMEGA tour group at Everland, South Korea" loading="lazy" class="w-full h-full object-cover">
                     </div>
                 </div>
 
