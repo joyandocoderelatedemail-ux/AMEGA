@@ -355,7 +355,7 @@ class VisaApplicationController extends Controller
         $destinationCountry = $serviceType === 'citizenship' ? 'USA' : ($validated['destination_country'] ?? null);
         $processingSpeed = $validated['processing_speed'] ?? 'regular';
         [$checklistKey, $purpose] = $serviceType === 'visit_visa' ? $this->visaType($validated) : [null, $serviceType === 'citizenship' ? $validated['claim_type'] : null];
-        $entryType = null;
+        $entryType = $serviceType === 'visit_visa' ? $this->flowEntry($validated) : null;
         if ($serviceType === 'e_visa') {
             [$purpose, $entryType] = $this->eVisaType($validated, $destinationCountry);
         }
@@ -407,10 +407,9 @@ class VisaApplicationController extends Controller
             'checklist_key' => $checklistKey,
             'visa_duration_days' => $serviceType === 'visit_visa' ? $this->visaDuration($validated) : null,
             'has_inviter' => $serviceType === 'visit_visa' ? $this->hasInviter($validated) : null,
+            'application_kind' => $serviceType === 'visit_visa' ? ($validated['application_kind'] ?? null) : null,
             // Australia and New Zealand are handled without an embassy appearance.
-            'requires_appearance' => $destinationCountry
-                ? (VisaFlow::get($destinationCountry, 'appearance') ?? ! in_array($destinationCountry, VisaApplication::NO_APPEARANCE_COUNTRIES, true))
-                : true,
+            ...$this->appearanceAnswers($validated, $destinationCountry, $serviceType),
             'processing_speed' => $processingSpeed,
             'passport_type' => $validated['passport_type'] ?? null,
             'us_citizen_parent' => $validated['us_citizen_parent'] ?? null,
@@ -650,7 +649,7 @@ class VisaApplicationController extends Controller
         $destinationCountry = $application->service_type === 'citizenship' ? 'USA' : ($validated['destination_country'] ?? null);
         $processingSpeed = $validated['processing_speed'] ?? 'regular';
         [$checklistKey, $purpose] = $application->service_type === 'visit_visa' ? $this->visaType($validated) : [null, $application->service_type === 'citizenship' ? ($validated['claim_type'] ?? $application->purpose) : null];
-        $entryType = $application->entry_type;
+        $entryType = $application->service_type === 'visit_visa' ? $this->flowEntry($validated) : $application->entry_type;
         if ($application->isEVisa()) {
             [$purpose, $entryType] = $this->eVisaType($validated, $destinationCountry ?: $application->destination_country, $application);
         }
@@ -676,9 +675,8 @@ class VisaApplicationController extends Controller
             'checklist_key' => $application->usesSteps() ? $checklistKey : $application->checklist_key,
             'visa_duration_days' => $application->service_type === 'visit_visa' ? $this->visaDuration($validated) : $application->visa_duration_days,
             'has_inviter' => $application->service_type === 'visit_visa' ? $this->hasInviter($validated) : $application->has_inviter,
-            'requires_appearance' => $destinationCountry
-                ? (VisaFlow::get($destinationCountry, 'appearance') ?? ! in_array($destinationCountry, VisaApplication::NO_APPEARANCE_COUNTRIES, true))
-                : true,
+            'application_kind' => $application->service_type === 'visit_visa' ? ($validated['application_kind'] ?? $application->application_kind) : $application->application_kind,
+            ...$this->appearanceAnswers($validated, $destinationCountry, $application->service_type, $application),
             'processing_speed' => $processingSpeed,
             'passport_type' => $validated['passport_type'] ?? null,
             'us_citizen_parent' => $validated['us_citizen_parent'] ?? $application->us_citizen_parent,
@@ -877,7 +875,7 @@ class VisaApplicationController extends Controller
             'requirements' => match ($isVisit ? $request->input('action') : null) {
                 'acknowledged' => ['acknowledgement_signed_at' => now()],
                 'documents_status' => $application->flowRule('document_statuses')
-                    ? $request->validate(['documents_status' => ['required', Rule::in(array_keys(VisaApplication::DOCUMENT_STATUSES))]])
+                    ? $request->validate(['documents_status' => ['required', Rule::in(array_keys($application->documentStatuses()))]])
                     : null,
                 default => null,
             },
@@ -894,7 +892,7 @@ class VisaApplicationController extends Controller
                     'embassy_reference' => ['nullable', 'string', 'max:255'],
                     // An embassy appearance needs its appointment and biometrics dates; Australia and New Zealand have none.
                     'appointment_at' => [$application->needsAppearance() ? 'required' : 'nullable', 'date'],
-                    'biometrics_at' => [$application->needsAppearance() ? 'required' : 'nullable', 'date'],
+                    'biometrics_at' => [$application->needsBiometrics() ? 'required' : 'nullable', 'date'],
                     'processing_days' => ['nullable', 'integer', 'min:1', 'max:365'],
                 ])
                 : $request->validate([
@@ -989,6 +987,28 @@ class VisaApplicationController extends Controller
         ActivityLogger::log('Visa Assistance', 'CLIENT_NOTICE', "Emailed {$application->client_name} ({$application->client_email}) the appointment and biometrics dates for {$application->reference}");
 
         return ['success' => $application->status_label.' recorded. The client was emailed the appointment and biometrics dates.'];
+    }
+
+    /**
+     * A Non-Immigrant file's answers to "embassy appearance?" and "biometrics?": what the agent chose, else (a form that
+     * does not ask) what the file already has, else the country's usual answer. Biometrics follows the appearance
+     * when not answered. Other services keep the country's appearance rule and no biometrics answer.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array{requires_appearance: bool, requires_biometrics: ?bool}
+     */
+    private function appearanceAnswers(array $validated, ?string $country, string $serviceType, ?VisaApplication $existing = null): array
+    {
+        $default = $country ? VisaApplication::appearanceDefaultFor($country) : true;
+        if ($serviceType !== 'visit_visa') {
+            return ['requires_appearance' => $default, 'requires_biometrics' => $existing?->requires_biometrics];
+        }
+
+        $appearance = isset($validated['requires_appearance']) ? (bool) $validated['requires_appearance'] : ($existing?->requires_appearance ?? $default);
+        $biometrics = isset($validated['requires_biometrics']) ? (bool) $validated['requires_biometrics']
+            : ($existing?->requires_biometrics ?? ($country ? VisaApplication::biometricsDefaultFor($country) : $appearance));
+
+        return ['requires_appearance' => $appearance, 'requires_biometrics' => $biometrics];
     }
 
     /**
@@ -1174,6 +1194,88 @@ class VisaApplicationController extends Controller
         ActivityLogger::log('Visa Assistance', 'PAYOUT_RECORDED', "Paid the e-visa fee of {$application->currency} ".number_format((float) $validated['visa_payout_amount'], 2)." online on {$application->reference} (ref. {$validated['visa_payout_reference']}), recorded by {$request->user()->name}");
 
         return back()->with('success', 'Visa fee payment recorded.');
+    }
+
+    /**
+     * Japan and Korea (config/visa_liaison.php): the documents and visa fee handed to the partner accredited agency
+     * (agency, date, fee, its reference and receipt), or the date it returned the passport.
+     */
+    public function recordLiaison(Request $request, VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+        if ($application->liaison() === null) {
+            return back()->with('error', 'This destination is not filed through a liaison agency.');
+        }
+
+        if ($request->input('action') === 'returned') {
+            if ($application->liaison_handed_at === null) {
+                return back()->with('error', 'Record the hand-over to the agency first.');
+            }
+            $validated = $request->validate(
+                ['liaison_returned_at' => ['required', 'date', 'after_or_equal:'.$application->liaison_handed_at->toDateString(), 'before_or_equal:today']],
+                ['liaison_returned_at.after_or_equal' => 'The passport cannot come back before it was handed over.', 'liaison_returned_at.before_or_equal' => 'The date cannot be in the future.'],
+            );
+            $application->forceFill($validated)->save();
+            ActivityLogger::log('Visa Assistance', 'LIAISON', "The liaison agency returned the passport on {$application->reference} ({$validated['liaison_returned_at']})");
+
+            return back()->with('success', 'Passport return recorded.');
+        }
+
+        if ($application->liaison_handed_at !== null) {
+            return back()->with('error', 'The hand-over is already recorded.');
+        }
+
+        $validated = $request->validate([
+            'liaison_agency' => ['required', 'string', 'max:150'],
+            'liaison_handed_at' => ['required', 'date', 'before_or_equal:today'],
+            'liaison_fee_amount' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+            'liaison_reference' => ['nullable', 'string', 'max:100'],
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+        ], [
+            'liaison_agency.required' => 'Enter the name of the liaison agency.',
+            'liaison_handed_at.before_or_equal' => 'The date cannot be in the future.',
+            'liaison_fee_amount.required' => 'Enter the visa fee paid to the agency (0 if none).',
+            'receipt.required' => 'Upload the agency\'s receipt.',
+        ]);
+
+        $receipt = $request->file('receipt');
+        $application->documents()->create([
+            'document_type' => 'visa_fee_receipt',
+            'remarks' => 'Liaison agency receipt',
+            'file_path' => $receipt->store("visa/{$application->reference}", DocumentStorage::diskName()),
+            'original_name' => $receipt->getClientOriginalName(),
+            'file_size' => $receipt->getSize(),
+            'mime_type' => $receipt->getClientMimeType(),
+            'status' => 'uploaded',
+        ]);
+        unset($validated['receipt']);
+        // The hand-over is the submission: its date and the agency's reference are the file's own.
+        $application->forceFill($validated + [
+            'lodged_at' => $application->lodged_at ?? $validated['liaison_handed_at'],
+            'embassy_reference' => $application->embassy_reference ?? ($validated['liaison_reference'] ?? null),
+        ])->save();
+
+        ActivityLogger::log('Visa Assistance', 'LIAISON', "Handed {$application->reference} to {$validated['liaison_agency']} on {$validated['liaison_handed_at']} with a visa fee of {$application->currency} ".number_format((float) $validated['liaison_fee_amount'], 2));
+
+        return back()->with('success', 'Hand-over to the liaison agency recorded. Advance the file to Awaiting Results.');
+    }
+
+    /** The entries applied for, for a destination that asks (config/visa_flows.php 'entries', China): required, and one it offers. */
+    private function flowEntry(array $validated): ?string
+    {
+        $entries = VisaFlow::entries($validated['destination_country'] ?? null);
+        if ($entries === []) {
+            return null;
+        }
+
+        $entry = (string) ($validated['entry_type'] ?? '');
+        if (! array_key_exists($entry, $entries)) {
+            throw ValidationException::withMessages(['entry_type' => 'Choose the entry type: '.implode(', ', $entries).'.']);
+        }
+
+        return $entry;
     }
 
     /** The visa duration, for a destination priced by it (config/visa_flows.php): required, and one it offers. */
@@ -2156,7 +2258,13 @@ class VisaApplicationController extends Controller
                 : ['required', 'string', 'max:255'];
             $rules['checklist_key'] = ['nullable', 'string', 'max:100'];
             $rules['visa_duration_days'] = ['nullable', 'integer'];
+            $rules['entry_type'] = ['nullable', 'string', 'max:20'];
+            // New or Renew: asked at Step 1 of a new file (the wizard requires it); older files may have none.
+            $rules['application_kind'] = ['nullable', Rule::in(array_keys(VisaApplication::APPLICATION_KINDS))];
             $rules['has_inviter'] = ['nullable', 'boolean'];
+            // Does this client need an embassy appearance, and biometrics? Pre-filled from the country; see appearanceAnswers().
+            $rules['requires_appearance'] = ['nullable', 'boolean'];
+            $rules['requires_biometrics'] = ['nullable', 'boolean'];
             $rules['purpose'] = ['required_without:checklist_key', 'nullable', 'in:'.implode(',', VisaApplication::PURPOSES)];
             $rules['processing_speed'] = ['nullable', 'in:'.implode(',', VisaApplication::PROCESSING_SPEEDS)];
             $rules['insurance_included'] = ['nullable', 'boolean'];

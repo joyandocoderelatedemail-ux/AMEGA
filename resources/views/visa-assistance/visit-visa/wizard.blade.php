@@ -37,6 +37,10 @@
             ->map(fn ($label, $days) => ($row = \App\Models\VisaPricingTier::forDuration($country, (int) $days)) ? ['service_fee' => (float) $row->service_fee, 'visa_fee' => (float) $row->visa_fee] : null)
             ->filter()->all())->all(),
         'duration' => (string) old('visa_duration_days', ''),
+        // Destinations whose visa is applied for by entries (China: single, double, multiple), and the answer.
+        'entries' => collect(config('visa_flows'))->map(fn ($flow) => $flow['entries'] ?? [])->filter()->all(),
+        'entryType' => (string) old('entry_type', ''),
+        'applicationKind' => (string) old('application_kind', ''),
         // Destinations whose flow records whether the client has an inviter (config/visa_flows.php), and the answer: '1', '0' or ''.
         'inviterCountries' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['asks_inviter']))->keys()->values(),
         'hasInviter' => (string) old('has_inviter', ''),
@@ -53,6 +57,11 @@
         'phone' => old('client_phone', $picked['phone'] ?? ''),
         'pickedId' => $picked['id'] ?? null,
         'destination' => old('destination_country', $prefillCountry),
+        // Embassy appearance and biometrics: each country's usual answer, and this client's answers ('1' / '0').
+        'appearanceDefaults' => $countryRates->pluck('country')->mapWithKeys(fn ($country) => [$country => \App\Models\VisaApplication::appearanceDefaultFor($country)])->all(),
+        'appearance' => old('requires_appearance', \App\Models\VisaApplication::appearanceDefaultFor(old('destination_country', $prefillCountry)) ? '1' : '0'),
+        'biometricsDefaults' => $countryRates->pluck('country')->mapWithKeys(fn ($country) => [$country => \App\Models\VisaApplication::biometricsDefaultFor($country)])->all(),
+        'biometrics' => old('requires_biometrics', \App\Models\VisaApplication::biometricsDefaultFor(old('destination_country', $prefillCountry)) ? '1' : '0'),
         'checklistKey' => old('checklist_key', ''),
         'purpose' => old('purpose', ''),
         'pax' => (int) old('pax', 1),
@@ -66,7 +75,7 @@
     $startStep = match (true) {
         $firstError === null => 0,
         str_starts_with($firstError, 'client_') => 1,
-        in_array($firstError, ['destination_country', 'checklist_key', 'purpose', 'visa_duration_days', 'has_inviter'], true) => 1,
+        in_array($firstError, ['destination_country', 'checklist_key', 'purpose', 'visa_duration_days', 'entry_type', 'application_kind', 'has_inviter'], true) => 1,
         $firstError === 'processing_speed' => 3,
         str_starts_with($firstError, 'form_') => 4,
         default => 3,
@@ -134,6 +143,16 @@
                     <h4 class="text-sm font-bold text-dark">Who can apply?</h4>
                     <p class="mt-2 text-sm text-dark/70 leading-relaxed">Anyone travelling to another country for a short stay: tourism, a business trip, or visiting family or friends. The destination sets the requirements, the fees and the processing time.</p>
                 </div>
+                {{-- Japan and Korea go through a partner accredited agency (config/visa_liaison.php). --}}
+                <div class="rounded-2xl bg-primary/5 border border-primary/20 p-4" data-liaison-process>
+                    <h4 class="text-sm font-bold text-dark">Japan and Korea: filed through a liaison agency</h4>
+                    <p class="mt-1 text-xs text-dark/70 leading-relaxed">AMEGA does not file these at the visa centre itself. We assess the client and collect the documents; then:</p>
+                    <ol class="mt-2 space-y-1 text-xs text-dark/75 list-decimal list-inside">
+                        <li>We hand the complete documents and the visa fee to our partner accredited agency, and keep its receipt.</li>
+                        <li>The agency files at the visa centre ({{ collect(config('visa_liaison', []))->pluck('filed_at')->implode('; ') }}) and pays the embassy and visa centre fees.</li>
+                        <li>The agency returns the passport with the result; we check it and release it to the client.</li>
+                    </ol>
+                </div>
                 <div>
                     <h4 class="text-sm font-bold text-dark">How to apply?</h4>
                     <ol class="mt-2 space-y-3">
@@ -190,14 +209,24 @@
                             <p class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Our price</p>
                             <p class="text-sm font-bold text-dark" x-text="rate ? 'PHP ' + money(rate.service_fee + rate.visa_fee) + ' per person' : 'Not on the price list yet'"></p>
                         </div>
-                        <div class="rounded-xl bg-gray-50 border border-gray-100 px-3 py-2.5">
-                            <p class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Processing</p>
-                            <p class="text-sm font-bold text-dark" x-text="rate && rate.processing_time ? rate.processing_time : 'Ask the embassy'"></p>
-                        </div>
-                        <div class="rounded-xl bg-gray-50 border border-gray-100 px-3 py-2.5">
-                            <p class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Embassy appearance</p>
-                            <p class="text-sm font-bold text-dark" x-text="{{ Js::from(\App\Models\VisaApplication::NO_APPEARANCE_COUNTRIES) }}.includes(destinationValue) ? 'Not needed' : 'Needed'"></p>
-                        </div>
+                    </div>
+
+                    {{-- This client's answers, pre-filled from the country: the Submission step asks only for the dates answered Yes. --}}
+                    <div x-show="destinationValue" x-cloak class="grid grid-cols-1 sm:grid-cols-2 gap-3" data-appearance-questions
+                         x-init="$watch('destinationValue', value => { appearance = (appearanceDefaults[value] ?? true) ? '1' : '0'; biometrics = (biometricsDefaults[value] ?? true) ? '1' : '0' })">
+                        @foreach (['appearance' => ['requires_appearance', 'Embassy appearance / interview?', 'The client goes to the embassy or visa centre in person.'], 'biometrics' => ['requires_biometrics', 'Biometrics?', 'Fingerprints and photo taken at the visa centre.']] as $model => [$name, $question, $hint])
+                            <fieldset class="rounded-xl border border-gray-200 px-3 py-2.5">
+                                <legend class="px-1 text-[10px] font-bold uppercase tracking-wider text-dark/50">{{ $question }}</legend>
+                                <div class="flex gap-4 mt-1">
+                                    @foreach (['1' => 'Yes', '0' => 'No'] as $value => $text)
+                                        <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-dark cursor-pointer">
+                                            <input type="radio" name="{{ $name }}" value="{{ $value }}" x-model="{{ $model }}" class="w-4 h-4 text-primary border-gray-300 focus:ring-primary"> {{ $text }}
+                                        </label>
+                                    @endforeach
+                                </div>
+                                <p class="mt-1 text-[11px] text-dark/50">{{ $hint }}</p>
+                            </fieldset>
+                        @endforeach
                     </div>
                     <template x-for="fee in (embassyFees[destinationValue] || [])" :key="fee"><p class="text-xs text-dark/60" x-text="fee"></p></template>
 
@@ -348,6 +377,28 @@
                     </select>
                     <p x-show="problems.duration" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.duration"></p>
                 </div>
+                {{-- A destination applied for by entries (China): single, double or multiple. --}}
+                <div x-show="entryOptions.length" x-cloak>
+                    <label for="entry_type" class="{{ $label }}">Entry type *</label>
+                    <select id="entry_type" name="entry_type" x-model="entryType" :disabled="! entryOptions.length" class="{{ $field }}" :class="problems.entry && 'border-rose-400'">
+                        <option value="">Select the entry type</option>
+                        <template x-for="[key, text] in entryOptions" :key="key">
+                            <option :value="key" x-text="text" :selected="key === entryType"></option>
+                        </template>
+                    </select>
+                    <p x-show="problems.entry" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.entry"></p>
+                </div>
+                {{-- New or Renew, for every destination. --}}
+                <fieldset>
+                    <legend class="{{ $label }}">New or Renew? *</legend>
+                    <div class="flex gap-5 text-sm">
+                        @foreach (\App\Models\VisaApplication::APPLICATION_KINDS as $value => $text)
+                            <label class="inline-flex items-center gap-2"><input type="radio" name="application_kind" value="{{ $value }}" x-model="applicationKind" class="text-primary focus:ring-primary"> {{ $text }}</label>
+                        @endforeach
+                    </div>
+                    <p x-show="problems.kind" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.kind"></p>
+                    @error('application_kind') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </fieldset>
                 {{-- The same answer as Step 0's inviter question: this is the field that is saved. --}}
                 <div x-show="asksInviter" x-cloak>
                     <label for="has_inviter" class="{{ $label }}">Does the client have an inviter? *</label>
@@ -475,7 +526,7 @@
             </div>
             <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Client</dt><dd class="font-bold text-dark" x-text="name || '—'"></dd><dd class="text-xs text-dark/50" x-text="[email, phone].filter(Boolean).join(' · ')"></dd></div>
-                <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Destination</dt><dd class="font-bold text-dark" x-text="destinationValue || '—'"></dd><dd class="text-xs text-dark/50" x-text="typeLabel + (durationOptions.length && duration ? ' · ' + duration + ' days' : '') + (asksInviter && hasInviter !== '' ? ' · ' + (hasInviter === '1' ? 'With inviter' : 'No inviter') : '')"></dd></div>
+                <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Destination</dt><dd class="font-bold text-dark" x-text="destinationValue || '—'"></dd><dd class="text-xs text-dark/50" x-text="typeLabel + (durationOptions.length && duration ? ' · ' + duration + ' days' : '') + (entryOptions.length && entryType ? ' · ' + ((entries[destinationValue] || {})[entryType] || '') : '') + (applicationKind ? ' · ' + (applicationKind === 'renew' ? 'Renew' : 'New') : '') + (asksInviter && hasInviter !== '' ? ' · ' + (hasInviter === '1' ? 'With inviter' : 'No inviter') : '')"></dd></div>
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Travellers</dt><dd class="font-bold text-dark" x-text="travellers + (speed === 'rush' ? ' · Rush' : ' · Regular')"></dd></div>
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Estimated total</dt><dd class="font-bold text-dark" x-text="'PHP ' + money(total)"></dd></div>
             </dl>
@@ -563,9 +614,11 @@
                 this.$watch('destinationValue', () => {
                     if (! this.typeOptions.some(option => option.key === this.checklistKey)) this.checklistKey = '';
                     if (! this.durationOptions.some(([days]) => String(days) === this.duration)) this.duration = '';
+                    if (! this.entryOptions.some(([key]) => key === this.entryType)) this.entryType = '';
                 });
             },
 
+            get entryOptions() { return Object.entries((this.entries || {})[this.destinationValue] || {}); },
             get typeOptions() { return (this.variants || {})[this.destinationValue] || []; },
             get typeLabel() {
                 const option = this.typeOptions.find(o => o.key === this.checklistKey);
@@ -616,6 +669,8 @@
                     problems.type = this.typeOptions.length ? 'Choose the visa type.' : 'Choose the purpose of the trip.';
                 }
                 if (step === 1 && this.durationOptions.length && ! this.duration) problems.duration = 'Choose the visa duration.';
+                if (step === 1 && this.entryOptions.length && ! this.entryType) problems.entry = 'Choose the entry type.';
+                if (step === 1 && ! this.applicationKind) problems.kind = 'Choose New or Renew.';
                 if (step === 1 && this.asksInviter && this.hasInviter === '') problems.inviter = 'Answer whether the client has an inviter.';
                 // The draft form must be filled in (at least one answer) before the file can move on to be sent.
                 if (step === 4 && this.draftWorksheetKey && this.$refs.draftForm) {

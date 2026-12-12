@@ -114,15 +114,15 @@ test('the wizard requires the draft form filled in before the file can be sent t
     // No draft form data at all: refused, and nothing is created.
     $this->actingAs($agent)->post(route('visa.applications.store'), [
         'service_type' => 'visit_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com',
-        'destination_country' => 'China', 'purpose' => 'tourist', 'processing_speed' => 'regular', 'service_fee' => 3500,
+        'destination_country' => 'China', 'purpose' => 'tourist', 'entry_type' => 'single', 'processing_speed' => 'regular', 'service_fee' => 3500,
     ])->assertSessionHasErrors('form_china');
     expect(VisaApplication::where('client_name', 'Jane Tan')->exists())->toBeFalse();
 
     // Filled in: the file is created, already carrying the draft form (before the admin ever sees it).
     $this->actingAs($agent)->post(route('visa.applications.store'), [
         'service_type' => 'visit_visa', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com',
-        'destination_country' => 'China', 'purpose' => 'tourist', 'processing_speed' => 'regular', 'service_fee' => 3500,
-        'form_china' => ['arrival_city' => 'Shanghai', 'applying_for' => 'tourist'],
+        'destination_country' => 'China', 'purpose' => 'tourist', 'entry_type' => 'single', 'processing_speed' => 'regular', 'service_fee' => 3500,
+        'has_inviter' => '0', 'form_china' => ['arrival_city' => 'Shanghai', 'applying_for' => 'tourist'],
     ])->assertRedirect();
 
     $file = VisaApplication::where('client_name', 'Jane Tan')->firstOrFail();

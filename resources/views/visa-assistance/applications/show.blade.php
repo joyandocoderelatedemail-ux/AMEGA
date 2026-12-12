@@ -461,6 +461,18 @@
                         <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Purpose</dt>
                         <dd class="text-xs font-semibold text-dark mt-0.5">{{ ucfirst((string) $application->purpose) ?: '—' }}</dd>
                     </div>
+                    @if (isset(\App\Models\VisaApplication::APPLICATION_KINDS[$application->application_kind]))
+                        <div>
+                            <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">New or Renew</dt>
+                            <dd class="text-xs font-semibold text-dark mt-0.5">{{ \App\Models\VisaApplication::APPLICATION_KINDS[$application->application_kind] }}</dd>
+                        </div>
+                    @endif
+                    @if ($application->flowEntryLabel())
+                        <div>
+                            <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Entry</dt>
+                            <dd class="text-xs font-semibold text-dark mt-0.5">{{ $application->flowEntryLabel() }}</dd>
+                        </div>
+                    @endif
                     @if ($application->visa_duration_days)
                         <div>
                             <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Visa Duration</dt>

@@ -19,7 +19,7 @@ use Illuminate\Database\Seeder;
 class VisaPricingSeeder extends Seeder
 {
     /** Non-Immigrant destinations not offered until the office sends their flow or checklist (December 2026). */
-    public const NOT_OFFERED = ['Korea', 'China', 'United Kingdom'];
+    public const NOT_OFFERED = ['United Kingdom'];
 
     public function run(): void
     {

@@ -796,7 +796,7 @@ test('Step 0 tells the client the requirements right away, for the countries tha
         ->assertSee('data-step0-requirements', false)->assertSee('Documents the client needs')->assertSee('Print checklist')
         ->getContent();
 
-    // The Step 0 country list holds only offered countries with a checklist (Dubai is priced but has none; Korea is not offered).
+    // The Step 0 country list holds only offered countries with a checklist (Dubai is priced but has none; the UK is not offered).
     preg_match('/<select id="req_country".*?<\/select>/s', $html, $picker);
-    expect($picker[0])->toContain('<option value="Japan">')->not->toContain('Dubai')->not->toContain('Korea');
+    expect($picker[0])->toContain('<option value="Japan">')->toContain('<option value="Korea">')->toContain('<option value="China">')->not->toContain('Dubai')->not->toContain('United Kingdom');
 });

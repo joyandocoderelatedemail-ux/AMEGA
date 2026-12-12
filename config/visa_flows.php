@@ -77,6 +77,8 @@ return [
         'document_statuses' => true,
         'pays_visa_fee' => true,
         'appearance' => false,
+        // Biometrics at the visa centre (VFS), without an embassy interview.
+        'biometrics' => true,
         'asks_inviter' => true,
         'stage_tasks' => true,
     ],
@@ -99,6 +101,55 @@ return [
         'appearance' => false,
         'asks_inviter' => true,
         'stage_tasks' => true,
+    ],
+
+    // South Korea Visa Application Step-by-Step Guide and Flow & Checklist (office, November 2026): the sub-category
+    // and sponsor first (Self-Funded, Korean Boyfriend-Sponsored, Self-Employed / Business Owner, Visiting Family,
+    // Senior Citizen), the KVAC application and data privacy consent forms, the documents and their verification
+    // status, then the packet, passport and fees handed to the liaison agency (config/visa_liaison.php), and the
+    // status tracked on the Korea Visa Portal until the passport is released.
+    'Korea' => [
+        'stages' => ['pending', 'agreement', 'requirements', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Initial Assessment',
+            1 => 'Sub-Category & Sponsorship, Admin Approval',
+            2 => 'Payment & Service Agreement',
+            3 => 'Application Forms & Documents',
+            4 => 'Requirement Verification',
+            5 => 'Hand-over to Liaison Agency',
+            6 => 'Awaiting Results',
+        ],
+        'document_statuses' => true,
+        'stage_tasks' => true,
+        // Filed by the liaison agency: no embassy appearance; biometrics only if KVAC asks (the agent answers per file).
+        'appearance' => false,
+        'biometrics' => false,
+        'asks_inviter' => true,
+    ],
+
+    // China Visa Application Process Flow and China Visa Document Checklist (office, November 2026). Its 12 steps fit
+    // the stages here: visa type and entry, passport nationality and first-time / re-application (1-3, the checklist
+    // picked at Step 1 holds the last two), payment and agreement (4), documents and their status (5), the draft
+    // application, the client's confirmation, the online upload and the portal certification (6-9, ticked off in
+    // config/visa_playbooks.php), the visa centre submission by passport nationality (10), then the result and the
+    // passport collection (11-12). Appearance and biometrics: only when the centre asks (the agent answers per file).
+    'China' => [
+        'stages' => ['pending', 'agreement', 'requirements', 'drafting', 'lodged', 'result'],
+        'steps' => [
+            0 => 'Initial Assessment',
+            1 => 'Visa Type, Passport & Application Type, Admin Approval',
+            2 => 'Payment & Service Agreement',
+            3 => 'Document Submission & Monitoring',
+            4 => 'Draft Application, Client Review & Online Submission',
+            5 => 'Visa Center Submission',
+            6 => 'Visa Result & Passport Collection',
+        ],
+        'entries' => ['single' => 'Single entry', 'double' => 'Double entry', 'multiple' => 'Multiple entry'],
+        'document_statuses' => ['pending', 'requested', 'incomplete', 'complete', 'for_verification', 'on_hold'],
+        'stage_tasks' => true,
+        'appearance' => false,
+        'biometrics' => false,
+        'asks_inviter' => true,
     ],
 
     // Australia Visa Step-by-Step Guide (December 2026). Here the documents come in and are reviewed before the payment

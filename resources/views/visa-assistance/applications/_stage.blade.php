@@ -135,7 +135,7 @@
                     <div>
                         <label for="documents_status" class="{{ $label }}">Documents status</label>
                         <select id="documents_status" name="documents_status" class="{{ $field }}">
-                            @foreach (\App\Models\VisaApplication::DOCUMENT_STATUSES as $key => $text)
+                            @foreach ($application->documentStatuses() as $key => $text)
                                 <option value="{{ $key }}" @selected($docStatus === $key)>{{ $text }}</option>
                             @endforeach
                         </select>
@@ -530,6 +530,10 @@
             @if ($application->isEVisa())
                 @include('visa-assistance.applications._evisa-copy')
             @endif
+            {{-- Japan and Korea: the date the liaison agency returned the passport. --}}
+            @if ($application->liaison() && $application->liaison_handed_at)
+                <div class="mt-4">@include('visa-assistance.applications._liaison', ['part' => 'returned'])</div>
+            @endif
             @break
 
         @case ('lodged')
@@ -541,8 +545,18 @@
                 <p class="text-xs text-dark/60">The submission is recorded once the visa fee is paid.</p>
                 @break
             @endif
+            {{-- Japan and Korea: the documents and visa fee go to the partner accredited agency first. --}}
+            @if ($application->liaison())
+                @include('visa-assistance.applications._liaison', ['part' => 'handover'])
+                {{-- The hand-over is the submission: next is Awaiting Results. --}}
+                <p class="text-xs text-dark/60">{{ $application->liaison_handed_at ? 'Handed over. Advance the file to Awaiting Results; record the result when the agency returns the passport.' : 'Once the hand-over is recorded, the file moves on to Awaiting Results.' }}</p>
+                @break
+            @endif
             @if ($application->usesSteps())
-                <p class="text-xs text-dark/70 mb-3">The cashier collects the balance first: the file must be fully paid before submission. Then record the submission, the appointment schedule and the biometrics date{{ $application->needsAppearance() ? '' : ' (none needed for '.$application->destination_country.')' }}, and how long it should take.</p>
+                @php
+                    $asks = array_filter(['the appointment schedule' => $application->needsAppearance(), 'the biometrics date' => $application->needsBiometrics()]);
+                @endphp
+                <p class="text-xs text-dark/70 mb-3">The cashier collects the balance first: the file must be fully paid before submission. Then record the submission{{ $asks ? ', '.implode(' and ', array_keys($asks)) : '' }}, and how long it should take.{{ $asks ? '' : ' This client needs no embassy appearance or biometrics.' }}</p>
                 <form method="POST" action="{{ route('visa.applications.stage', $application) }}" class="space-y-3">
                     @csrf
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -558,24 +572,29 @@
                             <label for="processing_days" class="{{ $label }}">Expected Duration (days)</label>
                             <input id="processing_days" type="number" min="1" max="365" name="processing_days" value="{{ old('processing_days', $application->processing_days) }}" class="{{ $field }}">
                         </div>
+                        @if ($application->needsAppearance())
                         <div>
-                            <label for="appointment_at_stage" class="{{ $label }}">Appointment Schedule{{ $application->needsAppearance() ? ' *' : '' }}</label>
-                            <input id="appointment_at_stage" type="date" name="appointment_at" @required($application->needsAppearance()) value="{{ old('appointment_at', $application->appointment_at?->format('Y-m-d')) }}" class="{{ $field }}">
+                            <label for="appointment_at_stage" class="{{ $label }}">Appointment Schedule *</label>
+                            <input id="appointment_at_stage" type="date" name="appointment_at" required value="{{ old('appointment_at', $application->appointment_at?->format('Y-m-d')) }}" class="{{ $field }}">
                         </div>
+                        @endif
+                        @if ($application->needsBiometrics())
                         <div>
-                            <label for="biometrics_at" class="{{ $label }}">Biometrics Date{{ $application->needsAppearance() ? ' *' : '' }}</label>
-                            <div class="flex items-center gap-3">
-                                <input id="biometrics_at" type="date" name="biometrics_at" @required($application->needsAppearance()) value="{{ old('biometrics_at', $application->biometrics_at?->format('Y-m-d')) }}" class="{{ $field }}">
-                                @if ($application->needsAppearance())
-                                    <label for="notify_client" class="inline-flex items-center gap-2 shrink-0 text-xs font-semibold text-dark/70 cursor-pointer"
-                                           title="{{ \App\Services\ClientNotifier::canReceive($application->client_email) ? 'Email '.$application->client_email.' the appointment and biometrics dates' : 'No client email address on file' }}">
-                                        <input id="notify_client" type="checkbox" name="notify_client" value="1" @checked(old('notify_client')) @disabled(! \App\Services\ClientNotifier::canReceive($application->client_email))
-                                               class="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary">
-                                        Notify client
-                                    </label>
-                                @endif
-                            </div>
+                            <label for="biometrics_at" class="{{ $label }}">Biometrics Date *</label>
+                            <input id="biometrics_at" type="date" name="biometrics_at" required value="{{ old('biometrics_at', $application->biometrics_at?->format('Y-m-d')) }}" class="{{ $field }}">
                         </div>
+                        @endif
+                        {{-- Email the client the dates, when there are any to send. --}}
+                        @if ($asks)
+                        <div class="flex items-end">
+                            <label for="notify_client" class="inline-flex items-center gap-2 h-[38px] text-xs font-semibold text-dark/70 cursor-pointer"
+                                   title="{{ \App\Services\ClientNotifier::canReceive($application->client_email) ? 'Email '.$application->client_email.' the '.implode(' and ', array_keys($asks)) : 'No client email address on file' }}">
+                                <input id="notify_client" type="checkbox" name="notify_client" value="1" @checked(old('notify_client')) @disabled(! \App\Services\ClientNotifier::canReceive($application->client_email))
+                                       class="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary">
+                                Notify client
+                            </label>
+                        </div>
+                        @endif
                     </div>
                     <button type="submit" class="{{ $button }}">Save submission</button>
                 </form>

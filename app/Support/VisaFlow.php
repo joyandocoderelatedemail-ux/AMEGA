@@ -20,6 +20,12 @@ class VisaFlow
         return self::for($country)[$key] ?? $default;
     }
 
+    /** The entries the destination's visa is applied for with (key => label, e.g. China's single / double / multiple), empty when none. */
+    public static function entries(?string $country): array
+    {
+        return self::get($country, 'entries', []);
+    }
+
     /** The visa durations the destination offers (days => label), empty when none. */
     public static function durations(?string $country): array
     {

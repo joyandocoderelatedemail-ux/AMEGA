@@ -1159,55 +1159,137 @@ $checklists = [
         })(),
     ],
 
-    'Korea' => [
-        'korea_tourist' => $variant('Tourist', 'tourist', [
-            $origPassport, $passportCopy, $photos, $form, $psaBirth, $psaMarriage,
-            $g('income', 'Proof of income', [
-                $r('bank_cert', 'Bank certification with ADB, 3 months'),
-                $r('bank_statements', 'Bank statements for the past 3 months'),
-                $r('itr', 'Income tax return'),
-                $r('employment_cert', 'Employment certification (declared: with compensation, address of company, telephone number, email address)'),
-                $r('pay_slip', 'Pay slip, 3 months'),
-                $r('leave_of_absence', 'Leave of absence'),
-                $r('company_id', 'Company ID'),
-                $r('company_profile', 'Company profile (business)'),
-                $r('business_reg', 'Business registration (Mayors permit, DTI, Brgy. clearance, SEC)'),
-            ]),
-            $r('prc_ibp_id', 'PRC or IBP ID copy', ['optional' => true]), $prevVisa, $govId, $coverLetter,
-        ], [
-            $spPassport, $spInvitation,
-            $g('sp_income', 'Proof of income', [
-                $r('sp_bank_cert', 'Bank certification with ADB'),
-                $r('sp_bank_statements', 'Bank statements for the past 3 months'),
-                $r('sp_employment_cert', 'Employment certification (declared: with compensation, address of company, telephone number, email address)'),
-                $r('sp_company_profile', 'Company profile (business)'),
-                $r('sp_business_reg', 'Business registration (Mayors permit, DTI, Brgy. clearance)'),
-                $r('sp_itr', 'Income tax return'),
-            ]),
-            $spRelationshipDocs, $spRelationship,
-        ], $minor, 'Fees PHP 3,500 (visa fee and service fee of Amega; other fees excluded).'),
-    ],
+    // South Korea Visa Application Flow and Checklist (office, November 2026): one checklist per sub-category.
+    // korea_tourist keeps its key (files already open on it), now the Self-Funded checklist.
+    'Korea' => (function () use ($r, $variant, $minor) {
+        $form = $r('app_form', 'Application form and data privacy consent form (KVAC)');
+        $passport = $r('orig_passport', 'Original passport, valid at least 6 months');
+        $passportCopy = $r('passport_copy', 'Passport bio page photocopy', ['doc' => 'passport_scan']);
+        $photos = $r('photos', '2 pcs passport size photo (3.5 cm x 4.5 cm, white background)');
+        $psa = $r('psa_birth', 'PSA birth certificate (and PSA marriage certificate, if married)');
+        $coe = $r('employment_cert', 'Original Certificate of Employment with position, hire date, salary and HR contact');
+        $payslip = $r('pay_slip', 'Payslip (if applicable) and company ID photocopy', ['optional' => true]);
+        $itr = $r('itr', 'Latest income tax return (BIR Form 2316 or 1701) with stamp / filing proof');
+        $bankCert = $r('bank_cert', 'Original bank certificate (account type, balance, opening date and ADB)');
+        $bankStatements = $r('bank_statements', 'Bank statements or passbook copies for the last 3 to 6 months');
+        $base = [$form, $passport, $passportCopy, $photos, $psa];
+        $fees = 'Fees PHP 3,500 (visa fee and service fee of Amega; other fees excluded).';
 
-    'China' => [
-        'china_tourist' => $variant('Tourist', 'tourist', [
-            $origPassport, $passportCopy, $photos, $formAmega, $psaBirth, $psaMarriage,
-            $income('income', 'Proof of financial support', 'Bank certification with bank statements for the past 3 months, issued one month before the planned travel'),
-            $prevVisa, $govId, $flightHotel, $coverLetter,
-        ], [
-            $spPassport, $r('sp_invitation', 'Invitation letter with stamps and the name of the applicant, passport number and date of birth'),
-            $spIncome('Bank certification with bank statements for the past 6 months, issued 1 month before the planned travel'),
-            $spRelationshipDocs, $spRelationship,
-        ], $minor),
-        'china_business' => $variant('Business', 'business', [
-            $origPassport, $passportCopy, $photos, $formAmega, $psaBirth, $psaMarriage,
-            $income('income', 'Proof of financial support', 'Bank certification with bank statements for the past 3 months, issued one month before the planned travel'),
-            $prevVisa, $govId, $flightHotel, $coverLetter,
-        ], [
-            $spPassport, $r('sp_invitation', 'Invitation letter with stamps and the name of the applicant, passport number and date of birth'),
-            $spIncome('Bank certification with bank statements for the past 6 months, issued 1 month before the planned travel'),
-            $spRelationshipDocs, $spRelationship,
-        ], $minor),
-    ],
+        return [
+            'korea_tourist' => $variant('Self-Funded Tourist (C-3-9)', 'tourist', [...$base, $coe, $payslip, $itr, $bankCert, $bankStatements], [], $minor, $fees),
+            'korea_boyfriend' => $variant('Sponsored by Korean Boyfriend (C-3-9)', 'tourist', [
+                ...$base,
+                $r('employment_cert', 'Original Certificate of Employment with position, hire date, salary and HR contact (or business documents if self-employed)'),
+                $payslip, $itr, $bankCert, $bankStatements,
+                $r('relationship_proof', 'Proof of genuine relationship (dated photos together, travel / entry stamps, chat / call logs)'),
+            ], [
+                $r('sp_invitation', 'Original invitation letter (relationship, travel dates, purpose and Korean address)'),
+                $r('sp_guarantee', 'Original letter of guarantee / sponsorship covering all travel and stay expenses'),
+                $r('sp_id', 'Korean National ID (front and back) or Korean passport bio page photocopy'),
+                $r('sp_employment', 'Inviter\'s certificate of employment / business registration and income tax certificate'),
+                $r('sp_bank', 'Inviter\'s bank certificate and 3 to 6 months bank transaction history'),
+            ], $minor, $fees),
+            'korea_business' => $variant('Self-Employed / Business Owner', 'tourist', [
+                ...$base,
+                $r('employment_cert', 'Certificate of Employment, payslip and company ID (if also employed)', ['optional' => true]),
+                $r('business_reg', 'DTI Business Name Certificate (sole proprietor) or SEC registration and GIS (corporation)'),
+                $r('business_permit', 'Valid Mayor\'s / business permit photocopy and BIR Certificate of Registration (Form 2303)'),
+                $r('itr', 'Latest income tax return (BIR Form 1701, 1702 or 2316) with proof of filing / payment'),
+                $bankCert, $bankStatements,
+                $r('prc_ibp_id', 'PRC ID / IBP ID photocopy (if a practicing licensed professional)', ['optional' => true]),
+            ], [], $minor, $fees),
+            'korea_family' => $variant('Visiting Family (C-3-1 / F-1)', 'family', [
+                $form, $passport, $passportCopy, $photos,
+                $r('psa_birth', 'PSA birth certificate and / or PSA marriage certificate proving the family kinship'),
+                $r('employment_cert', 'Original Certificate of Employment with position, hire date, salary and HR contact (if employed)', ['optional' => true]),
+                $payslip, $itr, $bankCert, $bankStatements,
+            ], [
+                $r('sp_invitation', 'Original invitation letter from the family member (relationship, visit dates and Korean address)'),
+                $r('sp_id', 'Relative\'s Korean National ID, Alien Registration Card (ARC) or passport bio page copy'),
+                $r('sp_family_cert', 'Korean Family Relation Certificate (Gajok Gwangye Jeungmyeongseo), if applicable', ['optional' => true]),
+                $r('sp_guarantee', 'If family-sponsored: original letter of guarantee, bank certificate, statements and income / tax proof', ['optional' => true]),
+            ], $minor, $fees),
+            'korea_senior' => $variant('Senior Citizen', 'tourist', [
+                $r('orig_passport', 'Passport'),
+                $r('photos', '2 pcs passport size photo'),
+                $r('psa_birth', 'Birth certificate'),
+                $r('senior_id', 'Copy of senior citizen ID'),
+            ], [], null, $fees),
+        ];
+    })(),
+
+    // China Visa Document Checklist (office, November 2026): Philippine or foreign passport (residing in the
+    // Philippines), first-time or re-application, tourist or business. The inviter rows count when the client has one.
+    'China' => (function () use ($r, $variant, $minor) {
+        $opt = ['optional' => true];
+        $photos = $r('photos', 'Two (2) recent passport-size photographs, following the current China Visa Center photo specifications');
+        $psa = [$r('psa_birth', 'PSA Birth Certificate'), $r('psa_marriage', 'PSA Marriage Certificate, if married', $opt)];
+        $travel = $r('flight_hotel', 'Round-trip flight reservation, hotel reservation or accommodation details, and proposed travel itinerary');
+        $bank = [
+            $r('bank_statements', 'Personal bank statements covering the latest six (6) months'),
+            $r('bank_cert', 'Original Bank Certificate showing the current account balance, if available', $opt),
+        ];
+        $employment = $r('employment_cert', 'If employed: Certificate of Employment (position, monthly salary, start date), recent payslips, company ID and approved leave', $opt);
+        $business = $r('business_reg', 'If business owner / self-employed: DTI or SEC registration, Mayor\'s / business permit, BIR registration, business bank statements and proof of business income', $opt);
+        $phPassport = [$r('orig_passport', 'Original Philippine passport with sufficient validity and blank visa pages'), $photos];
+        $foreignPassport = [
+            $r('orig_passport', 'Original foreign passport with sufficient validity and blank visa pages'),
+            $r('passport_copy', 'Copy of the passport information page', ['doc' => 'passport_scan']),
+            $photos,
+        ];
+        $previous = [
+            $r('old_passport', 'Original old passport, if the previous China visa is stamped in it', $opt),
+            $r('prev_visa', 'Copy of the previous China visa and of the China entry and exit stamps'),
+        ];
+        $phResidence = [
+            $r('acr_card', 'Valid ACR I-Card, if applicable', $opt),
+            $r('ph_visa', 'Valid Philippine visa or residence permit, latest Philippine entry stamp and proof of lawful stay in the Philippines'),
+        ];
+        $foreignIncome = $r('income_proof', 'Proof of income: COE (position, salary, employment date) and payslips if employed; business registration and income if self-employed; pension documents if retired', $opt);
+        $inviter = [
+            $r('sp_id', 'Copy of the inviter\'s Chinese passport or Chinese National ID; if a foreign national, passport and valid Chinese residence permit'),
+            $r('sp_address', 'Inviter\'s complete address and contact details in China'),
+            $r('sp_invitation', 'Invitation letter: applicant\'s name and passport details, purpose, arrival and departure dates, places to visit, relationship, who pays, and the inviter\'s name, address, contact number and signature'),
+            $r('sp_relationship', 'Proof of relationship: PSA Birth Certificate, PSA Marriage Certificate or other documents', $opt),
+            $r('sp_support', 'If the inviter sponsors: sponsorship letter stating the expenses covered (airfare, accommodation, daily expenses or all), with the inviter\'s COE, payslips, 6 months bank statements, bank certificate or business income', $opt),
+        ];
+        $company = [
+            $r('sp_invitation', 'Official invitation letter from the Chinese company: applicant\'s name and passport details, purpose and dates, business activities, company name and address, inviting representative, company stamp and authorised signature'),
+            $r('sp_company_reg', 'Chinese company\'s business registration or company ID, if requested', $opt),
+            $r('sp_business_docs', 'Meeting schedule, Philippines-China company correspondence, purchase orders, contracts or transaction records, if applicable', $opt),
+        ];
+        $note = 'All documents must be clear and readable. Requirements may differ by nationality, circumstances and visa category, and the Chinese Embassy or Visa Application Center may ask for more. Visa approval is not guaranteed.';
+
+        return [
+            // Keys kept from the earlier China sheet: open files keep their checklist.
+            'china_tourist' => $variant('Tourist, Philippine passport, first-time', 'tourist', [
+                ...$phPassport, ...$psa, $r('other_civil', 'Other supporting civil documents, if applicable', $opt),
+                ...$bank, $r('itr', 'BIR-stamped Income Tax Return (ITR), if applicable', $opt), $employment, $business, $travel,
+            ], $inviter, $minor, $note),
+            'china_tourist_reapply' => $variant('Tourist, Philippine passport, re-application', 'tourist', [
+                $r('orig_passport', 'Original current Philippine passport'), ...$previous, $photos,
+                ...$bank, $r('other_financial', 'Other proof of financial capacity, if applicable', $opt), $travel,
+                ...$psa, $r('employment_cert', 'Updated Certificate of Employment, if employed', $opt), $r('business_reg', 'Business documents, if self-employed / business owner', $opt),
+            ], $inviter, $minor, $note),
+            'china_foreign_tourist' => $variant('Tourist, foreign passport, first-time', 'tourist', [
+                ...$foreignPassport, ...$phResidence, ...$bank, $foreignIncome, $travel,
+            ], $inviter, $minor, $note),
+            'china_foreign_tourist_reapply' => $variant('Tourist, foreign passport, re-application', 'tourist', [
+                $r('orig_passport', 'Original current foreign passport'), ...$previous, $photos, ...$phResidence, ...$bank, $foreignIncome, $travel,
+            ], $inviter, $minor, $note),
+            'china_business' => $variant('Business, Philippine passport', 'business', [
+                ...$phPassport, ...$psa, ...$previous,
+                $r('employment_cert', 'If employed: Certificate of Employment (position, salary, employment date), recent payslips and company ID', $opt),
+                $r('business_reg', 'If business owner: DTI or SEC registration, Mayor\'s / business permit, BIR registration, business bank statements and proof of operations / income', $opt),
+                ...$bank, $r('flight_hotel', 'Round-trip flight reservation, hotel / accommodation details and proposed business travel itinerary'),
+            ], $company, null, $note),
+            'china_foreign_business' => $variant('Business, foreign passport', 'business', [
+                ...$foreignPassport, ...$previous, ...$phResidence,
+                $r('income_proof', 'If employed: COE, payslips and company ID; if business owner: business registration, permit and proof of operations / income', $opt),
+                ...$bank, $r('flight_hotel', 'Round-trip flight reservation, hotel / accommodation details and proposed business travel itinerary'),
+            ], $company, null, $note),
+        ];
+    })(),
 
     // New Zealand Visa Document Checklist (December 2026): by visa type and who pays. Its own flow is in config/visa_flows.php.
     'New Zealand' => (function () use ($r, $variant): array {

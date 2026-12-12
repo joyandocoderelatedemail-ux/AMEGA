@@ -116,7 +116,7 @@ test('the receiving documents step requires no documents: it waits only for the 
     $officer = User::factory()->create(['role' => 'visa_assistance']);
 
     // Every destination alike, with or without a country checklist: no document is required.
-    foreach ([['Korea', 'korea_tourist'], ['Dubai', null]] as [$country, $key]) {
+    foreach ([['United Kingdom', 'uk_tourist'], ['Dubai', null]] as [$country, $key]) {
         $file = checklistFile($officer, $country, $key);
 
         expect($file->missingDocuments())->toBe([])->and($file->requiredDocuments())->toBe([])
@@ -130,7 +130,7 @@ test('the receiving documents step requires no documents: it waits only for the 
 
 test('ticking saves, either box counts, and unknown rows are refused', function () {
     $officer = User::factory()->create(['role' => 'visa_assistance']);
-    $file = checklistFile($officer, 'Korea', 'korea_tourist');
+    $file = checklistFile($officer, 'United Kingdom', 'uk_tourist');
     $owner = 'applicant:'.$file->applicants->first()->id;
     $tick = fn (array $data) => $this->actingAs($officer)->postJson(route('visa.applications.checklist', $file), $data);
 
@@ -235,7 +235,7 @@ test('a Non-Immigrant file takes uploads only at Receiving Documents, in the pla
 test('the service agreement prints filled from the file and the client profile', function () {
     $officer = User::factory()->create(['role' => 'visa_assistance', 'name' => 'Zam Reyes']);
     User::factory()->create(['role' => 'client', 'name' => 'Jane Tan', 'email' => 'jane@example.com', 'nationality' => 'Filipino', 'address_line' => 'Clarkhills Haus D', 'city' => 'Angeles City', 'province' => 'Pampanga']);
-    $file = checklistFile($officer, 'Korea', 'korea_tourist', [
+    $file = checklistFile($officer, 'United Kingdom', 'uk_tourist', [
         'client_email' => 'jane@example.com', 'service_fee' => 3500, 'visa_fee' => 2100, 'total_amount' => 5600, 'amount_paid' => 2000, 'status' => 'agreement',
     ]);
 
@@ -244,7 +244,7 @@ test('the service agreement prints filled from the file and the client profile',
     $this->actingAs($officer)->get(route('visa.applications.agreement', $file))->assertOk()
         ->assertSee('Service Engagement Agreement')->assertSee('Unit 1, Astrofield Building, Balibago', false)->assertDontSee('Horizon Frontier')
         ->assertSee('JANE TAN')->assertSee('FILIPINO')->assertSee('CLARKHILLS HAUS D, ANGELES CITY, PAMPANGA')
-        ->assertSee('TOURIST VISA')->assertSee('KOREA')
+        ->assertSee('TOURIST VISA')->assertSee('UNITED KINGDOM')
         ->assertSee('FIVE THOUSAND SIX HUNDRED PESOS')->assertSee('PhP 5,600.00')
         ->assertSee('PhP 2,000.00')->assertSee('PhP 3,600.00')
         ->assertSee('Zam Reyes')
@@ -324,19 +324,19 @@ test('the Non-Immigrant file shows no country step checkboxes on any step', func
 
 test('the receiving documents step shows the plain Document Checklist, not the ORIG and COPY table', function () {
     $officer = User::factory()->create(['role' => 'visa_assistance']);
-    $file = checklistFile($officer, 'Korea', 'korea_tourist');
+    $file = checklistFile($officer, 'United Kingdom', 'uk_tourist');
 
     $this->actingAs($officer)->get(route('visa.applications.show', $file))
         ->assertOk()
         ->assertSeeInOrder(['Document Checklist', 'Nothing filed yet.', 'File Document', 'Current step', 'Receiving of Documents'])->assertSee('Nothing filed yet.')->assertSee('File Document')->assertSee('Acknowledgment of Documents')
-        ->assertDontSee('Korea &middot; Tourist checklist', false)->assertDontSee('Proof of financial support')
+        ->assertDontSee('United Kingdom &middot; Tourist checklist', false)->assertDontSee('Proof of financial support')
         ->assertDontSee('Tracked only: never holds the file')->assertDontSee('Other document (not on the checklist)');
 });
 
 test('a scan attached to a checklist row counts it as received, and can be removed', function () {
     Storage::fake(DocumentStorage::diskName());
     $officer = User::factory()->create(['role' => 'visa_assistance']);
-    $file = checklistFile($officer, 'Korea', 'korea_tourist');
+    $file = checklistFile($officer, 'United Kingdom', 'uk_tourist');
     $owner = 'applicant:'.$file->applicants->first()->id;
     $upload = fn (array $data) => $this->actingAs($officer)->post(route('visa.applications.checklist.upload', $file), $data, ['Accept' => 'application/json']);
 
@@ -390,17 +390,17 @@ test('the US offers B1/B2 and B1 Domestic Employee, each with its documents and 
         ->assertSee('data-application-form', false)->assertSee('Start Application');
 });
 
-test('a new Non-Immigrant file goes only to an offered destination; Korea, China and the UK are not offered', function () {
+test('a new Non-Immigrant file goes only to an offered destination; the UK is not offered', function () {
     $officer = User::factory()->create(['role' => 'visa_assistance']);
 
-    foreach (['Korea', 'China', 'United Kingdom'] as $country) {
+    foreach (['United Kingdom'] as $country) {
         $this->actingAs($officer)->post('/visa-assistance/applications', [
             'service_type' => 'visit_visa', 'client_name' => 'Jane Tan', 'destination_country' => $country, 'purpose' => 'tourist', 'service_fee' => 3500,
         ])->assertSessionHasErrors(['destination_country' => 'Choose one of the destinations offered.']);
     }
 
     $this->actingAs($officer)->get(route('visa.visit.file'))->assertOk()
-        ->assertDontSee('Other country')->assertDontSee('"country":"Korea"', false);
+        ->assertDontSee('Other country')->assertDontSee('"country":"United Kingdom"', false);
 });
 
 test("the agreement's Payment Details list each payment at the cashier with its date, OR number and balance", function () {

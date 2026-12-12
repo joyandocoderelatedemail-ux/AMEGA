@@ -25,7 +25,7 @@ function vpfFile(User $agent, array $file = []): VisaApplication
 {
     return VisaApplication::withoutGlobalScopes()->forceCreate($file + [
         'reference' => 'VSA-'.fake()->unique()->numerify('####'), 'created_by' => $agent->id, 'service_type' => 'visit_visa',
-        'status' => 'agreement', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Korea',
+        'status' => 'agreement', 'client_name' => 'Jane Tan', 'client_email' => 'jane@example.com', 'destination_country' => 'Cambodia',
         'approval_status' => 'approved', 'reviewed_at' => now(), 'service_fee' => 3000, 'visa_fee' => 2000, 'total_amount' => 5000, 'amount_paid' => 0,
     ]);
 }

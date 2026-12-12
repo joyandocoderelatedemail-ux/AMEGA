@@ -29,6 +29,9 @@
         // Destinations priced by visa duration (config/visa_flows.php), and the file's duration.
         'durations' => collect(config('visa_flows'))->map(fn ($flow) => $flow['durations'] ?? [])->filter()->all(),
         'duration' => (string) old('visa_duration_days', $app->visa_duration_days ?? ''),
+        // Destinations applied for by entries (China), and the file's answer.
+        'entries' => collect(config('visa_flows'))->map(fn ($flow) => $flow['entries'] ?? [])->filter()->all(),
+        'entryType' => (string) old('entry_type', ($app?->service_type === 'visit_visa' ? $app->entry_type : '') ?? ''),
         // Destinations whose flow records whether the client has an inviter, and the file's answer: '1', '0' or ''.
         'inviterCountries' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['asks_inviter']))->keys()->values(),
         'hasInviter' => (string) old('has_inviter', $app?->has_inviter === null ? '' : (int) $app->has_inviter),
@@ -225,6 +228,30 @@
                 </select>
                 @error('visa_duration_days') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
             </div>
+            @if (($app->service_type ?? $currentService) === 'visit_visa')
+                <div>
+                    <label for="application_kind" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">New or Renew</label>
+                    <select id="application_kind" name="application_kind"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                        <option value="">Not recorded</option>
+                        @foreach (\App\Models\VisaApplication::APPLICATION_KINDS as $value => $text)
+                            <option value="{{ $value }}" @selected(old('application_kind', $app->application_kind ?? '') === $value)>{{ $text }}</option>
+                        @endforeach
+                    </select>
+                    @error('application_kind') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </div>
+            @endif
+            <div x-show="flowEntryOptions.length" x-cloak style="display: none">
+                <label for="flow_entry_type" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Entry Type *</label>
+                <select id="flow_entry_type" name="entry_type" x-model="entryType" :disabled="! flowEntryOptions.length"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                    <option value="">Select the entry type</option>
+                    <template x-for="[key, text] in flowEntryOptions" :key="key">
+                        <option :value="key" x-text="text" :selected="key === entryType"></option>
+                    </template>
+                </select>
+                @error('entry_type') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+            </div>
             <div x-show="asksInviter" x-cloak style="display: none">
                 <label for="has_inviter" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Does the client have an inviter? *</label>
                 <select id="has_inviter" name="has_inviter" x-model="hasInviter" :disabled="! asksInviter"
@@ -246,6 +273,19 @@
                     Rush adds PHP {{ number_format($rushFee ?? 0, 2) }} to the bill.
                 </p>
             </div>
+            {{-- This client's answers: the Submission step asks only for the dates answered Yes. --}}
+            @if (($app->service_type ?? null) === 'visit_visa')
+                @foreach (['requires_appearance' => ['Embassy appearance / interview?', $app->needsAppearance()], 'requires_biometrics' => ['Biometrics?', $app->needsBiometrics()]] as $name => [$question, $current])
+                    <div>
+                        <label for="{{ $name }}" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">{{ $question }}</label>
+                        <select id="{{ $name }}" name="{{ $name }}"
+                                class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                            <option value="1" @selected((string) old($name, $current ? '1' : '0') === '1')>Yes</option>
+                            <option value="0" @selected((string) old($name, $current ? '1' : '0') === '0')>No</option>
+                        </select>
+                    </div>
+                @endforeach
+            @endif
             <div>
                 <label for="etravel_reference" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">e-Travel Reference</label>
                 <input id="etravel_reference" type="text" name="etravel_reference"
@@ -488,6 +528,7 @@
             },
 
             get durationOptions() { return Object.entries((this.durations || {})[this.destinationValue] || {}); },
+            get flowEntryOptions() { return this.service === 'visit_visa' ? Object.entries((this.entries || {})[this.destinationValue] || {}) : []; },
             get asksInviter() { return (this.inviterCountries || []).includes(this.destinationValue); },
             get typeOptions() {
                 return (this.variants || {})[this.destinationValue] || [];

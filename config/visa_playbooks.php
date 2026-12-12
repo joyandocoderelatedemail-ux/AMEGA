@@ -76,6 +76,71 @@ return [
         ],
     ],
 
+    // South Korea Visa Application Step-by-Step Guide (office, November 2026).
+    'Korea' => [
+        'portal' => 'Korea Visa Application Center (KVAC), through the liaison agency',
+        'fees' => [
+            'KVAC visa fee: paid through the liaison agency',
+        ],
+        'tasks' => [
+            'requirements' => [
+                'forms_signed' => 'KVAC Visa Application Form and Data Privacy Consent Form filled in (personal, passport, travel and inviter details) and signed',
+                'sponsor_docs' => 'Documents gathered for the sub-category, with the inviter / sponsor documents where there is one in Korea',
+            ],
+            'drafting' => [
+                'cross_checked' => 'Names, passport numbers, travel dates and sponsor details cross-checked across the form and every document',
+                'fees_settled' => 'Assistance and processing fees settled',
+            ],
+            'result' => [
+                'status_tracked' => 'Status tracked on the Korea Visa Portal until the passport is released',
+                'client_notified' => 'Client notified and the passport released',
+            ],
+        ],
+        'notes' => [
+            'requirements' => [
+                'KVAC Application Form and Data Privacy Consent Form: https://visaforkorea-mn.com/upload/Application%20Form_DPCF_KVAC2024_3.pdf',
+            ],
+            'result' => [
+                'Korea Visa Portal, application status: https://www.visa.go.kr/openPage.do?MENU_ID=10301',
+            ],
+        ],
+    ],
+
+    // China Visa Application Process Flow (office, November 2026), steps 6 to 12.
+    'China' => [
+        'portal' => 'Chinese Visa Application Service Center, Manila (online portal, then the visa centre)',
+        'fees' => ['China visa fee: paid at the Chinese Visa Application Service Center on submission'],
+        'tasks' => [
+            'drafting' => [
+                'draft_prepared' => 'China visa application prepared from the information and supporting documents the applicant gave',
+                'client_confirmed' => 'Draft application details sent to the client for checking, and the client confirmed them',
+                'uploaded_submitted' => 'Required documents uploaded to the China Visa Application Service Center online portal and the application submitted for initial review',
+                'portal_certified' => 'Portal certification / confirmation received, allowing the application to proceed',
+            ],
+            'lodged' => [
+                'center_submission' => 'Submitted at the visa centre by passport nationality: Philippine passport by the AMEGA Liaison Officer; foreign passport by the applicant in person (original passport, appearance or biometrics as instructed)',
+                'client_informed' => 'Client told whether personal appearance or biometrics are required',
+            ],
+            'result' => [
+                'result_monitored' => 'Application monitored until the Chinese Embassy / Consulate released the decision',
+                'passport_collected' => 'Passport collected from the visa centre; client told it is ready and its return coordinated',
+            ],
+        ],
+        'notes' => [
+            'requirements' => [
+                'Chinese Embassy in the Philippines, visa requirements: https://ph.china-embassy.gov.cn/eng/lsfw/visas/',
+                'Official tourism checklist: https://services.vfsglobal.com/one-pager/philippines/china/english/pdf/Tourism-Checklist.pdf',
+                'Official business checklist: https://services.vfsglobal.com/one-pager/philippines/china/english/pdf/Business-Checklist.pdf',
+            ],
+            'drafting' => [
+                'Chinese Visa Application Service Center, Manila: https://www.visaforchina.cn/MNL4_EN/',
+            ],
+            'result' => [
+                'Visa approval is not guaranteed: the Chinese Embassy or Consulate makes the final decision.',
+            ],
+        ],
+    ],
+
     // Australia Visa Step-by-Step Guide (December 2026), steps 4 to 10.
     'Australia' => [
         'portal' => 'ImmiAccount',

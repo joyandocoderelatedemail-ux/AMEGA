@@ -437,7 +437,7 @@ test('a denied file is listed under Denied, not Released', function () {
 
 test('every step-by-step service ends the same way on a denied result', function (string $service) {
     $agent = visaAgent();
-    $file = VisaApplication::create(['reference' => 'VSA-D-'.$service, 'client_name' => 'Denied Dee', 'client_email' => 'dee@example.com', 'service_type' => $service, 'status' => 'result', 'created_by' => $agent->id, 'destination_country' => 'Korea', 'total_amount' => 1000, 'amount_paid' => 1000, 'approval_status' => 'approved', 'result' => 'denied']);
+    $file = VisaApplication::create(['reference' => 'VSA-D-'.$service, 'client_name' => 'Denied Dee', 'client_email' => 'dee@example.com', 'service_type' => $service, 'status' => 'result', 'created_by' => $agent->id, 'destination_country' => 'Cambodia', 'total_amount' => 1000, 'amount_paid' => 1000, 'approval_status' => 'approved', 'result' => 'denied']);
 
     $this->actingAs($agent)->get(route('visa.applications.show', $file))->assertOk()
         ->assertSee('Finish')->assertDontSee('Release file')->assertSee('Email the client: '.VisaApplication::SERVICE_LABELS[$service].' denied');

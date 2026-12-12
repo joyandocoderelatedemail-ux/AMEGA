@@ -38,8 +38,8 @@ function visaCashierPays(TestCase $test, VisaApplication $application, float $am
  */
 function openVisaFile(TestCase $test, User $officer, array $overrides = []): VisaApplication
 {
-    // Korea and a plain country (Singapore) stand in for a destination with no flow of its own.
-    offerVisaDestinations('Korea', 'Singapore');
+    // The United Kingdom and a plain country (Singapore) stand in for a destination with no flow of its own.
+    offerVisaDestinations('United Kingdom', 'Singapore');
 
     $payload = array_merge([
         'service_type' => 'visit_visa',
@@ -91,7 +91,7 @@ test('visa officer can open a visit visa counter file', function () {
 
 test('a visit visa to Australia is recorded as needing no appearance', function () {
     $australia = openVisaFile($this, visaOfficer(), ['destination_country' => 'Australia']);
-    $korea = openVisaFile($this, visaOfficer(), ['destination_country' => 'Korea']);
+    $korea = openVisaFile($this, visaOfficer(), ['destination_country' => 'United Kingdom']);
 
     expect($australia->needsAppearance())->toBeFalse();
     expect($australia->requires_appearance)->toBeFalse();
@@ -255,7 +255,7 @@ test('a country has no ticked steps: Step 1 waits only for the draft forms, and 
 
 test('a requested additional document holds the file at drafting until it is received', function () {
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer, ['destination_country' => 'Korea', 'service_fee' => 3500, 'amount_paid' => 3500]);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'United Kingdom', 'service_fee' => 3500, 'amount_paid' => 3500]);
     $application->update(['status' => 'drafting', 'drafted_by' => $officer->id, 'drafted_at' => now()]);
     $application->documents()->create(['document_type' => 'application_form', 'checklist_item' => VisaApplication::DRAFTED_FORM, 'file_path' => 'x/form.pdf', 'original_name' => 'form.pdf', 'status' => 'uploaded']);
 
@@ -675,10 +675,10 @@ test('the fee breakdown is loaded as per-person country prices', function () {
     $rates = VisaPricingTier::countryRates()->get()->keyBy('country');
 
     expect($rates->keys()->all())->toBe([
-        'Canada', 'USA', 'Japan', 'New Zealand', 'Schengen (Europe)', 'United Arab Emirates', 'Australia',
+        'Canada', 'USA', 'Korea', 'Japan', 'New Zealand', 'Schengen (Europe)', 'China', 'United Arab Emirates', 'Australia',
     ]);
-    // Korea, China and the UK are kept but not offered until the office sends their checklists.
-    expect(VisaPricingTier::where('service_type', 'visit_visa')->whereIn('country', ['Korea', 'China', 'United Kingdom'])->where('is_active', true)->exists())->toBeFalse();
+    // The UK is kept but not offered until the office sends its flow (Korea and China are offered again).
+    expect(VisaPricingTier::where('service_type', 'visit_visa')->whereIn('country', ['United Kingdom'])->where('is_active', true)->exists())->toBeFalse();
     // The UAE is priced by visa duration: a 30-day and a 60-day row.
     expect(VisaPricingTier::countryRates()->where('country', 'United Arab Emirates')->pluck('label')->all())
         ->toBe(['Visit Visa — United Arab Emirates (30 days)', 'Visit Visa — United Arab Emirates (60 days)']);
@@ -786,7 +786,7 @@ test('a file without applicants can add its client in one click', function () {
 
 test('each Non-Immigrant stage shows only what belongs to it', function () {
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer, ['destination_country' => 'Korea', 'service_fee' => 9600, 'visa_fee' => 11400]);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'United Kingdom', 'service_fee' => 9600, 'visa_fee' => 11400]);
     $stages = VisaApplication::SERVICE_STAGES['visit_visa'];
 
     foreach ($stages as $index => $stage) {
@@ -808,7 +808,7 @@ test('each Non-Immigrant stage shows only what belongs to it', function () {
     $this->actingAs($officer)->get(route('visa.applications.show', $application))
         ->assertSee('Details encoded on official website')->assertDontSee('Second assessment')
         // A destination without its own flow has no ticked list.
-        ->assertDontSee('Korea steps')->assertDontSee('of 4 done');
+        ->assertDontSee('United Kingdom steps')->assertDontSee('of 4 done');
 });
 
 test('a Non-Immigrant file opens from the step 1 form with no processing, payment or add-on fields', function () {
@@ -859,7 +859,7 @@ test('a Non-Immigrant file shows the Fees box only at Draft Form & Approval and 
 test('Official Website Encoding waits for the tick; a copy of the submitted application is optional', function () {
     Storage::fake(DocumentStorage::diskName());
     $officer = visaOfficer();
-    $application = openVisaFile($this, $officer, ['destination_country' => 'Korea']);
+    $application = openVisaFile($this, $officer, ['destination_country' => 'United Kingdom']);
     $application->update(['status' => 'drafting']);
     $upload = fn (array $files) => $this->actingAs($officer)->post(route('visa.applications.forms.store', $application), ['forms' => $files]);
 

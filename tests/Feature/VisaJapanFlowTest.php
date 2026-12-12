@@ -34,8 +34,9 @@ test('a Japan file walks the Japan steps, with no appearance and no visa fee pai
 
     expect($file->stepTitles())->toBe([
         'Initial Assessment', 'Sub-Category Selection & Admin Approval', 'Payment & Service Agreement',
-        'Receiving & Review of Documents', 'Form Preparation & Final Quality Check', 'Submission & Monitoring',
-        'Passport Release & Client Notification',
+        // Filed through a liaison agency (config/visa_liaison.php): the hand-over, then the results awaited.
+        'Receiving & Review of Documents', 'Form Preparation & Final Quality Check', 'Hand-over to Liaison Agency',
+        'Awaiting Results',
     ])
         ->and($file->flowRule('pays_visa_fee'))->toBeNull()
         ->and($file->needsAppearance())->toBeFalse();

@@ -87,10 +87,42 @@ class VisaApplication extends Model
     /** Where the documents stand at Document Collection, on flows that track it (VisaFlow 'document_statuses'). */
     public const DOCUMENT_STATUSES = [
         'pending' => 'Pending',
+        'requested' => 'Requested',
+        'incomplete' => 'Incomplete',
         'complete' => 'Complete Documents',
         'on_hold' => 'On Hold',
         'for_verification' => 'For Verification',
     ];
+
+    /** Whether a Non-Immigrant visa is applied for new or renewed (asked at Step 1). */
+    public const APPLICATION_KINDS = ['new' => 'New', 'renew' => 'Renew'];
+
+    /** The statuses most flows track; a flow lists its own with 'document_statuses' => [keys] (China adds Requested and Incomplete). */
+    public const STANDARD_DOCUMENT_STATUSES = ['pending', 'complete', 'on_hold', 'for_verification'];
+
+    /**
+     * The document statuses this file's flow tracks (key => label), empty when it tracks none.
+     *
+     * @return array<string, string>
+     */
+    public function documentStatuses(): array
+    {
+        $rule = $this->flowRule('document_statuses');
+        if (! $rule) {
+            return [];
+        }
+        $keys = is_array($rule) ? $rule : self::STANDARD_DOCUMENT_STATUSES;
+
+        return array_intersect_key(self::DOCUMENT_STATUSES, array_flip($keys));
+    }
+
+    /** "Double entry" on a Non-Immigrant file whose destination asks for the entries (China), or null. */
+    public function flowEntryLabel(): ?string
+    {
+        return $this->service_type === 'visit_visa' && $this->entry_type
+            ? (VisaFlow::entries($this->destination_country)[$this->entry_type] ?? null)
+            : null;
+    }
 
     /** The visa fee AMEGA pays out: asked for by the agent, approved (or returned) by an admin, then paid. */
     public const PAYOUT_STATUSES = ['requested', 'approved', 'returned'];
@@ -245,6 +277,7 @@ class VisaApplication extends Model
         'checklist_key',
         'checklist_progress',
         'requires_appearance',
+        'requires_biometrics',
         'processing_speed',
         'passport_type',
         'us_citizen_parent',
@@ -294,6 +327,7 @@ class VisaApplication extends Model
         'acknowledged_at',
         'visa_duration_days',
         'has_inviter',
+        'application_kind',
         'documents_status',
     ];
 
@@ -302,6 +336,7 @@ class VisaApplication extends Model
         return [
             'created_by' => 'integer',
             'requires_appearance' => 'boolean',
+            'requires_biometrics' => 'boolean',
             'insurance_included' => 'boolean',
             'insurance_declined' => 'boolean',
             'stage_notified_at' => 'array',
@@ -331,6 +366,9 @@ class VisaApplication extends Model
             'has_inviter' => 'boolean',
             'visa_payout_amount' => 'decimal:2',
             'costing_updated_at' => 'datetime',
+            'liaison_handed_at' => 'date',
+            'liaison_returned_at' => 'date',
+            'liaison_fee_amount' => 'decimal:2',
             'costing_updated_by' => 'integer',
             'costing_previous_total' => 'decimal:2',
             'costing_amounts_changed' => 'boolean',
@@ -373,6 +411,11 @@ class VisaApplication extends Model
      */
     public function stageTasks(?string $stage = null): array
     {
+        // Japan and Korea: the hand-over to the liaison agency replaces the Submission tick-list.
+        if (($stage ?? $this->status) === 'lodged' && $this->liaison() !== null) {
+            return [];
+        }
+
         if (! $this->flowRule('stage_tasks')) {
             return [];
         }
@@ -596,6 +639,7 @@ class VisaApplication extends Model
             $this->isEVisa() && isset(self::E_VISA_LABELS[$stage]) => self::E_VISA_LABELS[$stage],
             $this->service_type === 'passporting' && isset(self::PASSPORT_LABELS[$stage]) => self::PASSPORT_LABELS[$stage],
             $this->service_type === 'citizenship' && isset(self::CITIZENSHIP_LABELS[$stage]) => self::CITIZENSHIP_LABELS[$stage],
+            $this->liaison() !== null && isset(self::LIAISON_LABELS[$stage]) => self::LIAISON_LABELS[$stage],
             // A destination's own flow names each stage by its step title (Step N is the stage at place N - 1).
             $this->flow() !== null && ($at = array_search($stage, $this->stages(), true)) !== false => $this->flowRule('steps')[$at + 1] ?? ucfirst($stage),
             $this->usesSteps() && isset(self::VISIT_VISA_LABELS[$stage]) => self::VISIT_VISA_LABELS[$stage],
@@ -842,6 +886,16 @@ class VisaApplication extends Model
             return 'Still missing: '.implode('; ', $missing).'.';
         }
 
+        // Japan and Korea: handing the documents and visa fee to the liaison agency is the submission; once it is
+        // recorded the file moves on to Awaiting Results (no submission date, appointment or Submission ticks of its own).
+        if ($this->status === 'lodged' && $this->liaison() !== null) {
+            return match (true) {
+                ! $this->isFullyPaid() => 'The file must be fully paid before the hand-over: the cashier collects the balance of '.$this->currency.' '.number_format($this->outstandingBalance(), 2).'.',
+                $this->liaison_handed_at === null => 'Record the hand-over to the liaison agency: the agency, the date, the visa fee paid to it and its receipt.',
+                default => null,
+            };
+        }
+
         // The destination's own tick-list for the stage (a flow with 'stage_tasks'): every item ticked.
         if (($unticked = $this->untickedTasks()) !== []) {
             return 'Still to tick off: '.implode('; ', $unticked).'.';
@@ -884,13 +938,19 @@ class VisaApplication extends Model
                     'approved' => 'The visa fee payment is approved: pay it, then record it with the receipt.',
                     default => 'Request the visa fee payment from the admin, then pay it and record it.',
                 },
+                // Japan and Korea: the documents and visa fee go to the partner accredited agency, which files them.
+                $this->liaison() !== null && $this->liaison_handed_at === null => 'Record the hand-over to the liaison agency: the agency, the date, the visa fee paid to it and its receipt.',
                 $this->lodged_at === null => 'Enter the date the application was submitted.',
                 // An embassy appearance has its appointment and biometrics; Australia and New Zealand have none.
                 $this->needsAppearance() && $this->appointment_at === null => 'Enter the appointment schedule.',
-                $this->needsAppearance() && $this->biometrics_at === null => 'Enter the biometrics date.',
+                $this->needsBiometrics() && $this->biometrics_at === null => 'Enter the biometrics date.',
                 default => null,
             },
-            'result' => filled($this->result) ? null : 'Record the application result.',
+            'result' => match (true) {
+                blank($this->result) => 'Record the application result.',
+                $this->liaison() !== null && $this->liaison_returned_at === null => 'Enter the date the liaison agency returned the passport.',
+                default => null,
+            },
             default => null,
         };
     }
@@ -1078,15 +1138,31 @@ class VisaApplication extends Model
         return $this->isFeeFirst() && (float) $this->total_amount <= 0;
     }
 
+    /** Japan and Korea (config/visa_liaison.php): the hand-over to the agency is the submission; then the results are awaited. */
+    public const LIAISON_LABELS = [
+        'lodged' => 'Hand-over to Liaison Agency',
+        'result' => 'Awaiting Results',
+    ];
+
     /** The step titles of this file's process, by step number. */
     public function stepTitles(): array
     {
-        return $this->flowRule('steps') ?? match ($this->service_type) {
+        $titles = $this->flowRule('steps') ?? match ($this->service_type) {
             'e_visa' => self::E_VISA_STEPS,
             'passporting' => self::PASSPORT_STEPS,
             'citizenship' => self::CITIZENSHIP_STEPS,
             default => self::VISIT_VISA_STEPS,
         };
+
+        if ($this->liaison() !== null) {
+            foreach (self::LIAISON_LABELS as $stage => $title) {
+                if (($at = array_search($stage, $this->stages(), true)) !== false && isset($titles[$at + 1])) {
+                    $titles[$at + 1] = $title;
+                }
+            }
+        }
+
+        return $titles;
     }
 
     /** Whether the file runs the Step 0 to Step 6 process (Non-Immigrant and E-Visa). */
@@ -1255,6 +1331,23 @@ class VisaApplication extends Model
         return $this->applicant_type === 'group';
     }
 
+    /**
+     * A Non-Immigrant destination AMEGA files through a partner accredited agency (config/visa_liaison.php: Japan,
+     * Korea): where the agency files and what to tell the client, or null.
+     *
+     * @return array{filed_at: string, note: string}|null
+     */
+    public function liaison(): ?array
+    {
+        if (! $this->usesSteps() || blank($this->destination_country)) {
+            return null;
+        }
+        $country = ['South Korea' => 'Korea', 'Republic of Korea' => 'Korea'][$this->destination_country] ?? $this->destination_country;
+        $liaison = (config('visa_liaison') ?? [])[$country] ?? null;
+
+        return is_array($liaison) ? $liaison : null;
+    }
+
     /** Single or multiple entry, for an E-Visa whose destination asks (config/evisa_countries.php 'entries'). */
     public const ENTRY_TYPES = ['single' => 'Single entry', 'multiple' => 'Multiple entry'];
 
@@ -1379,7 +1472,26 @@ class VisaApplication extends Model
      */
     public function needsAppearance(): bool
     {
-        return $this->flowRule('appearance') ?? ! in_array($this->destination_country, self::NO_APPEARANCE_COUNTRIES, true);
+        // The agent's answer on the file (Step 1 or Edit); the country's usual answer when there is none.
+        return $this->requires_appearance ?? self::appearanceDefaultFor($this->destination_country);
+    }
+
+    /** Whether the client gives biometrics: the agent's answer, or (older files) the same as the embassy appearance. */
+    public function needsBiometrics(): bool
+    {
+        return $this->requires_biometrics ?? $this->needsAppearance();
+    }
+
+    /** A country's usual answer to "biometrics?": its flow's rule (Canada: at the visa centre), else as the appearance. */
+    public static function biometricsDefaultFor(?string $country): bool
+    {
+        return (bool) (VisaFlow::get($country, 'biometrics') ?? self::appearanceDefaultFor($country));
+    }
+
+    /** A country's usual answer to "embassy appearance?": its flow's rule, else Yes except Australia and New Zealand. */
+    public static function appearanceDefaultFor(?string $country): bool
+    {
+        return (bool) (VisaFlow::get($country, 'appearance') ?? ! in_array($country, self::NO_APPEARANCE_COUNTRIES, true));
     }
 
     public function outstandingBalance(): float
