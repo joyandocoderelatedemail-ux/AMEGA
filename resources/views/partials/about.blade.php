@@ -8,7 +8,7 @@
 
                 <div class="space-y-6">
                     <div>
-                        <h3 class="font-heading font-bold text-lg text-primary mb-2">24 Years of Unmatched Travel Excellence</h3>
+                        <h3 class="font-heading font-bold text-lg text-primary mb-2">25 Years of Unmatched Travel Excellence</h3>
                         <p class="font-body font-normal text-dark/70 text-sm leading-relaxed">
                             Established on May 26, 2001, AMEGA Travel &amp; Tours Services started its journey providing domestic and international ticketing and passport assistance. Over the years, we grew into a premier one-stop travel agency specializing in Domestic &amp; International Tour Packages, Airline Ticketing, Visa Documentation, and Immigration Services (Bureau of Immigration &amp; PRA).
                         </p>
@@ -40,7 +40,7 @@
                         $stats = [
                             ['50000', 'Happy Travelers', '+', '#003B95'],
                             ['60', 'Countries', '+', '#A9BD00'],
-                            ['24', 'Years Experience', '+', '#005ADA'],
+                            ['25', 'Years Experience', '+', '#005ADA'],
                             ['98', 'Satisfaction', '%', '#859500'],
                         ];
                     @endphp
