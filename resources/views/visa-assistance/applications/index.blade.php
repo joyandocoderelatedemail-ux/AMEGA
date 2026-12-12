@@ -22,10 +22,11 @@
     </div>
 
     <!-- Stats -->
-    <div class="grid grid-cols-2 lg:grid-cols-6 gap-4 mb-8">
+    <div class="grid grid-cols-2 lg:grid-cols-7 gap-4 mb-8">
         @foreach([
             ['label' => 'Total Files', 'value' => $stats['total'], 'icon' => 'folder-open'],
             ['label' => 'Non-Immigrant', 'value' => $stats['visitVisas'], 'icon' => 'globe'],
+            ['label' => 'Immigrant', 'value' => $stats['immigrant'], 'icon' => 'house'],
             ['label' => 'e-Visa', 'value' => $stats['eVisas'], 'icon' => 'zap'],
             ['label' => 'Passporting', 'value' => $stats['passporting'], 'icon' => 'book-user'],
             ['label' => 'Citizenship', 'value' => $stats['citizenship'], 'icon' => 'flag'],
@@ -132,11 +133,11 @@
                                 <td class="px-5 py-3 text-[11px] text-dark/60">
                                     @if($application->usesSteps())
                                         {{ $application->destination_country ?? '—' }}
-                                        <span class="text-dark/35">&middot;</span> {{ ucfirst((string) $application->purpose) }}
+                                        <span class="text-dark/35">&middot;</span> {{ $application->isImmigrant() ? $application->eVisaTypeLabel() : ucfirst((string) $application->purpose) }}
                                         @if($application->isRush())
                                             <span class="ml-1 inline-flex px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold uppercase">Rush</span>
                                         @endif
-                                        @if(! $application->needsAppearance())
+                                        @if($application->service_type === 'visit_visa' && ! $application->needsAppearance())
                                             <span class="ml-1 inline-flex px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-bold uppercase">No appearance</span>
                                         @endif
                                     @elseif($application->service_type === 'e_visa')

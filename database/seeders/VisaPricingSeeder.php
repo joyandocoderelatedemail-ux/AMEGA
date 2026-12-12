@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\VisaPricingTier;
+use App\Support\ImmigrantPrices;
 use Illuminate\Database\Seeder;
 
 /**
@@ -111,6 +112,8 @@ class VisaPricingSeeder extends Seeder
             'needs_review' => true,
             'sort_order' => 2,
         ];
+
+        array_push($tiers, ...ImmigrantPrices::tiers());
 
         foreach ($tiers as $tier) {
             VisaPricingTier::updateOrCreate(

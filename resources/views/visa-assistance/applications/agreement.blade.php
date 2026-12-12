@@ -118,7 +118,7 @@
             <span class="fill wide" contenteditable="true">{{ $address }}</span>, seeks to apply for a
             <span class="fill" contenteditable="true">{{ $visaType }}</span> to
             <span class="fill" contenteditable="true">{{ $country }}</span>, sponsored by
-            <span class="fill wide" contenteditable="true"></span>, of legal age, single/married/divorced, separated, others,
+            <span class="fill wide" contenteditable="true">{{ $application->isImmigrant() ? mb_strtoupper((string) $application->us_citizen_parent) : '' }}</span>, of legal age, single/married/divorced, separated, others,
             shall heretofore mutually referred to as the &ldquo;<strong>SECOND PARTY</strong>&rdquo;.
         </p>
         <p><strong>WHEREAS</strong>, the SECOND PARTY wishes to engage the services of the FIRST PARTY for a fee and the latter is willing to provide its services to the former under the following terms and conditions.</p>
@@ -200,6 +200,10 @@
                 <tr><td colspan="3" style="text-align: right"><strong>Total:</strong></td><td class="num"><strong>{{ $peso($total) }}</strong></td></tr>
             </tbody>
         </table>
+
+        @if ($application->isImmigrant() && ($excluded = $application->immigrantVisa()['excluded'] ?? []))
+            <p class="note"><strong>Not included.</strong> The fee above is the FIRST PARTY's service fee only. The SECOND PARTY pays the government, medical and third-party fees, at the rates in force when each is paid: {{ collect($excluded)->map(fn ($row) => $row[0].' ('.$row[1].')')->implode('; ') }}.</p>
+        @endif
 
         <h2>Services Fee</h2>
         <p>

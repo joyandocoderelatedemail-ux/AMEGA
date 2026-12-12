@@ -21,6 +21,7 @@ class VisaFeeController extends Controller
         'visit_visa' => 'Non-Immigrant',
         'e_visa' => 'e-Visa',
         'passporting' => 'Passporting',
+        'immigrant' => 'Immigrant',
     ];
 
     public function index(Request $request): View

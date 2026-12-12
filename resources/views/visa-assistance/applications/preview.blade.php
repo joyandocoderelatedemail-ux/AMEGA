@@ -154,7 +154,7 @@
                     @if ($application->eVisaTypeLabel())
                         <div><dt class="{{ $dt }}">Visa type</dt><dd class="{{ $dd }}">{{ $application->eVisaTypeLabel() }}</dd></div>
                     @endif
-                    <div><dt class="{{ $dt }}">Purpose</dt><dd class="{{ $dd }}">{{ ucfirst((string) $application->purpose) ?: '—' }}</dd></div>
+                    <div><dt class="{{ $dt }}">Purpose</dt><dd class="{{ $dd }}">{{ $application->isImmigrant() ? 'Immigrant' : (ucfirst((string) $application->purpose) ?: '—') }}</dd></div>
                     <div><dt class="{{ $dt }}">Processing</dt><dd class="{{ $dd }} capitalize">{{ $application->processing_speed }}</dd></div>
                     <div>
                         <dt class="{{ $dt }}">Insurance</dt>
@@ -170,6 +170,10 @@
                 @endif
                 @if ($application->service_type === 'e_visa')
                     <div><dt class="{{ $dt }}">Application type</dt><dd class="{{ $dd }} capitalize">{{ $application->applicant_type }}</dd></div>
+                @endif
+                @if ($application->isImmigrant())
+                    <div><dt class="{{ $dt }}">{{ $application->immigrantVisa()['petitioner'] ?? 'Petitioner' }}</dt><dd class="{{ $dd }}">{{ $application->us_citizen_parent ?: '—' }}</dd></div>
+                    <div><dt class="{{ $dt }}">Applicants</dt><dd class="{{ $dd }}">{{ $application->applicants->map->full_name->implode(', ') }}</dd></div>
                 @endif
                 @if ($application->service_type === 'citizenship')
                     <div><dt class="{{ $dt }}">Application</dt><dd class="{{ $dd }}">{{ \App\Models\VisaApplication::CLAIM_TYPES[$application->purpose] ?? '—' }}</dd></div>

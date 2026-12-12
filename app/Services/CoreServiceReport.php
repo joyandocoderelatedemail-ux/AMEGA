@@ -45,7 +45,7 @@ class CoreServiceReport
     public const SERVICES = [
         'ticketing' => ['label' => 'Ticketing System', 'icon' => 'ticket', 'page' => 'ticketing', 'unit' => 'booking', 'about' => 'Flights and tour packages'],
         'immigration' => ['label' => 'Immigration Counter', 'icon' => 'stamp', 'page' => 'immigration', 'unit' => 'transaction', 'about' => 'Visa extensions and BI cases'],
-        'visa' => ['label' => 'Visa Assistance', 'icon' => 'globe', 'page' => 'visa_assistance', 'unit' => 'file', 'about' => 'Non-Immigrant, E-Visa, passports and US citizenship'],
+        'visa' => ['label' => 'Visa Assistance', 'icon' => 'globe', 'page' => 'visa_assistance', 'unit' => 'file', 'about' => 'Non-Immigrant, Immigrant, E-Visa, passports and US citizenship'],
         'srrv' => ['label' => 'SRRV Desk', 'icon' => 'landmark', 'page' => 'srrv', 'unit' => 'file', 'about' => 'SRRV applications, renewals and requests'],
         'local_tours' => ['label' => 'Local Tours', 'icon' => 'map', 'page' => 'local_tours', 'unit' => 'booking', 'about' => 'Tours around Pampanga and nearby'],
         'cruise' => ['label' => 'Cruise Services', 'icon' => 'ship', 'page' => 'cruise_services', 'unit' => 'booking', 'about' => 'Cruise packages and the cruise desk'],
@@ -275,7 +275,7 @@ class CoreServiceReport
             'ticketing' => $this->tickets(cruise: false),
             'local_tours' => $this->localTours(),
             'cruise' => $this->tickets(cruise: true)->concat($this->cruiseDesk())->values(),
-            'visa' => $this->visaFiles(['visit_visa', 'e_visa', 'passporting', 'citizenship']),
+            'visa' => $this->visaFiles(VisaApplication::SERVICE_TYPES),
             'immigration' => $this->immigration(),
             'srrv' => $this->srrv(),
         };
@@ -363,6 +363,7 @@ class CoreServiceReport
             match ($file->service_type) {
                 'passporting' => $file->passport_type === 'foreign' ? 'Foreign passport' : 'Philippine passport',
                 'citizenship' => VisaApplication::CLAIM_TYPES[$file->purpose] ?? 'Citizenship',
+                'immigrant' => collect(['Immigrant', $file->destination_country, $file->eVisaTypeLabel()])->filter()->implode(' · '),
                 default => VisaApplication::SERVICE_LABELS[$file->service_type].($file->destination_country ? ' · '.$file->destination_country : ''),
             },
             match ($file->status) {

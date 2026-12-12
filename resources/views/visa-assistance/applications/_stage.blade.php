@@ -97,7 +97,10 @@
             @break
 
         @case ('requirements')
-            @if ($application->eVisaGuide())
+            @if ($application->isImmigrant())
+            <p class="text-xs text-dark/70 mb-3">Upload each document below, or choose <strong>Received on paper</strong> or <strong>Not applicable</strong>. Every document is settled before the file moves on, except those marked "if any".</p>
+            @include('visa-assistance.applications._immigrant-checklist', ['application' => $application])
+            @elseif ($application->eVisaGuide())
             {{-- A guided E-Visa destination (config/evisa_countries.php) has its own documents: each one in before moving on. --}}
             <p class="text-xs text-dark/70 mb-3">Upload each {{ $application->destination_country }} document below, or tick it <strong>Received on paper</strong>. Anything else the client hands in can still be filed by name in the <strong>Document Checklist</strong> above.</p>
             @include('visa-assistance.applications._evisa-checklist', ['application' => $application])
@@ -176,7 +179,7 @@
                         <input id="ev_service_fee" type="number" step="0.01" min="0" name="service_fee" required x-model="service" @disabled($feeLocked) value="{{ old('service_fee', $serviceRate) }}" class="{{ $field }}">
                         @error('service_fee') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                     </div>
-                    <div>
+                    <div @if ($application->isImmigrant()) hidden @endif>
                         <label for="ev_visa_fee" class="{{ $label }}">Visa fee{{ $perPerson }} (PHP)</label>
                         <input id="ev_visa_fee" type="number" step="0.01" min="0" name="visa_fee" x-model="visa" @disabled($feeLocked) value="{{ old('visa_fee', $visaRate) }}" class="{{ $field }}">
                     </div>
@@ -188,6 +191,29 @@
                         <button type="submit" class="{{ $secondary }}"><i data-lucide="save" class="w-4 h-4"></i> Save fee</button>
                     @endunless
                 </form>
+                @if ($application->isImmigrant())
+                    @php
+                        $dependents = $application->dependents();
+                        $prices = \App\Support\ImmigrantPrices::for((string) $application->purpose);
+                        $listed = \App\Support\ImmigrantPrices::total((string) $application->purpose, $dependents);
+                    @endphp
+                    <p class="mt-3 text-[11px] text-dark/60" data-immigrant-price>
+                        @if ($listed !== null)
+                            Price list: {{ number_format((float) $prices['applicant'], 2) }}{{ $dependents ? ' + '.$dependents.' × '.number_format((float) $prices['dependent'], 2) : '' }} = <strong>PHP {{ number_format($listed, 2) }}</strong>.
+                            @if (! $feeLocked && $listed !== (float) $application->service_fee) <span class="font-semibold text-amber-800">The fee on this file is different: check it before sending.</span> @endif
+                        @elseif ($dependents > 0 && $prices['applicant'] !== null)
+                            The price list has no price for a dependent of this visa type: enter the total for all {{ $dependents + 1 }} people.
+                        @else
+                            This visa type is not on the price list: enter the fee.
+                        @endif
+                    </p>
+                    <details class="mt-2 text-[11px] text-dark/60">
+                        <summary class="cursor-pointer font-semibold text-dark/70">Not included: government and medical fees the client pays</summary>
+                        <ul class="mt-1.5 space-y-0.5 list-disc list-inside">
+                            @foreach ($application->immigrantVisa()['excluded'] ?? [] as [$particular, $fee])<li>{{ $particular }}: {{ $fee }}</li>@endforeach
+                        </ul>
+                    </details>
+                @endif
                 <p class="mt-3 text-[11px] font-semibold text-amber-800" @unless ($needsFee) x-show="feeChanged" x-cloak @endunless>Save the fee first. Then print the agreement and have the client sign it.</p>
                 @unless ($application->costingNeedsReprint())
                     <div class="mt-3 max-w-xl">@include('visa-assistance.applications._costing-lines', ['application' => $application])</div>
@@ -371,6 +397,10 @@
             @break
 
         @case ('appointment')
+            @if ($application->isImmigrant())
+                @include('visa-assistance.applications._immigrant-phase')
+                @break
+            @endif
             <p class="text-xs text-dark/70 mb-3">{{ match (true) {
                 $application->service_type === 'citizenship' => 'File the application (eCRBA for a minor; the DS-11 with the fee paid at Pay.gov for an adult), request the appointment at the US Embassy, and enter its date.',
                 $application->passport_type === 'foreign' => 'Record the embassy appointment or submission date, if there is one, then move on to the result.',
@@ -387,6 +417,10 @@
             @break
 
         @case ('drafting')
+            @if ($application->isImmigrant())
+                @include('visa-assistance.applications._immigrant-phase')
+                @break
+            @endif
             {{-- A guided E-Visa: the official website, what to enter on it, and the processing time. --}}
             @if ($application->eVisaGuide())
                 @include('visa-assistance.applications._evisa-site', ['application' => $application])
@@ -542,6 +576,10 @@
             @break
 
         @case ('lodged')
+            @if ($application->isImmigrant())
+                @include('visa-assistance.applications._immigrant-phase')
+                @break
+            @endif
             {{-- A flow where AMEGA pays the visa fee (the UAE): asked, approved by an admin, paid, then submitted. --}}
             @if ($application->usesSteps() && $application->paysVisaFee())
                 @include('visa-assistance.applications._visa-payout')

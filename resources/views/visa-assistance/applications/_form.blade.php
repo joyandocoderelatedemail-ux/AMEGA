@@ -364,6 +364,34 @@
         @endif
     </div>
 
+    <!-- Immigrant: after the other services' fields, so its visa type is the "purpose" that is saved -->
+    @if (($app->service_type ?? null) === 'immigrant')
+        @php $typeFixed = $app->approval_status !== null && ! $app->isReturned(); @endphp
+        <div class="rounded-2xl bg-white border border-gray-200 shadow-card p-6">
+            <h2 class="font-heading text-sm font-extrabold text-dark mb-1">Immigrant</h2>
+            <p class="text-[11px] text-dark/50 mb-4">{{ $typeFixed ? 'The visa type is fixed once the file is with the admin or approved.' : 'The visa type sets the country, the steps and the checklist.' }}</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="immigrant_type" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Visa type *</label>
+                    <select id="immigrant_type" name="purpose" required
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                        @foreach (config('immigrant_visas') as $value => $visa)
+                            @if (! $typeFixed || $app->purpose === $value)
+                                <option value="{{ $value }}" @selected(old('purpose', $app->purpose) === $value)>{{ $visa['country'] }} · {{ $visa['label'] }}</option>
+                            @endif
+                        @endforeach
+                    </select>
+                    @error('purpose') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="immigrant_petitioner" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">{{ $app->immigrantVisa()['petitioner'] ?? 'Petitioner' }}</label>
+                    <input id="immigrant_petitioner" type="text" name="us_citizen_parent" maxlength="255" value="{{ old('us_citizen_parent', $app->us_citizen_parent) }}"
+                           class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs focus:outline-none focus:ring-2 focus:ring-primary">
+                </div>
+            </div>
+        </div>
+    @endif
+
     <!-- Passporting -->
     <div x-show="service === 'passporting'" x-cloak class="rounded-2xl bg-white border border-gray-200 shadow-card p-6">
         <h2 class="font-heading text-sm font-extrabold text-dark mb-1">Passporting</h2>

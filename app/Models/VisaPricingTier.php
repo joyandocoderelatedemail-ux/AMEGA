@@ -16,7 +16,7 @@ class VisaPricingTier extends Model
 {
     use HasFactory;
 
-    public const SERVICE_TYPES = ['visit_visa', 'e_visa', 'passporting'];
+    public const SERVICE_TYPES = ['visit_visa', 'e_visa', 'passporting', 'immigrant'];
 
     protected $fillable = [
         'service_type',

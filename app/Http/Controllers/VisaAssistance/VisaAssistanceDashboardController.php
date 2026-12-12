@@ -22,6 +22,7 @@ class VisaAssistanceDashboardController extends Controller
             'eVisas' => VisaApplication::where('service_type', 'e_visa')->count(),
             'passporting' => VisaApplication::where('service_type', 'passporting')->count(),
             'citizenship' => VisaApplication::where('service_type', 'citizenship')->count(),
+            'immigrant' => VisaApplication::where('service_type', 'immigrant')->count(),
             'open' => VisaApplication::whereNotIn('status', ['released', 'cancelled'])->count(),
             'rush' => VisaApplication::where('processing_speed', 'rush')->count(),
             'openRush' => VisaApplication::where('processing_speed', 'rush')->whereNotIn('status', ['released', 'cancelled'])->count(),
@@ -33,6 +34,7 @@ class VisaAssistanceDashboardController extends Controller
         $services = collect([
             // [label, icon, colour of the icon on the card]
             'visit_visa' => ['Non-Immigrant', 'globe', 'sky'],
+            'immigrant' => ['Immigrant', 'house', 'amber'],
             'e_visa' => ['e-Visa', 'zap', 'violet'],
             'passporting' => ['Passporting', 'book-user', 'teal'],
             'citizenship' => ['Citizenship', 'flag', 'blue'],

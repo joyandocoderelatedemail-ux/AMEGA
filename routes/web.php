@@ -266,7 +266,7 @@ Route::middleware(['auth', 'visa'])->prefix('visa-assistance')->name('visa.')->g
     Route::delete('/pending/{deskDraft}', [DeskDraftController::class, 'destroy'])->name('pending.destroy')->defaults('desk', 'visa');
 
     // A service's open files; New goes on to start one.
-    Route::get('/services/{service}', [VisaApplicationController::class, 'services'])->whereIn('service', ['visit_visa', 'e_visa', 'passporting', 'citizenship'])->name('services');
+    Route::get('/services/{service}', [VisaApplicationController::class, 'services'])->whereIn('service', VisaApplication::SERVICE_TYPES)->name('services');
 
     // Type-ahead: counter files and registered clients, by name, email, phone or passport
     Route::get('/lookup', [VisaApplicationController::class, 'lookup'])->name('lookup');
@@ -307,6 +307,8 @@ Route::middleware(['auth', 'visa'])->prefix('visa-assistance')->name('visa.')->g
     Route::post('/applications/{application}/forms', [VisaApplicationController::class, 'storeDraftedForms'])->middleware('throttle:30,1')->name('applications.forms.store');
     Route::post('/applications/{application}/requests', [VisaApplicationController::class, 'storeRequest'])->name('applications.requests.store');
     // A guided E-Visa's Step 3 document (config/evisa_countries.php) ticked as received on paper, or unticked.
+    // An Immigrant document (config/immigrant_visas.php) marked received on paper, not applicable, or neither.
+    Route::post('/applications/{application}/immigrant-checklist', [VisaApplicationController::class, 'markImmigrantDocument'])->name('applications.immigrant-checklist');
     Route::post('/applications/{application}/evisa-checklist', [VisaApplicationController::class, 'toggleEVisaDocument'])->name('applications.evisa-checklist');
     // E-Visa Step 4: the visa fee AMEGA paid on the e-visa website, with its receipt.
     Route::post('/applications/{application}/evisa-fee', [VisaApplicationController::class, 'recordEVisaFee'])->middleware('throttle:30,1')->name('applications.evisa-fee');

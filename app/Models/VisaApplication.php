@@ -39,14 +39,18 @@ class VisaApplication extends Model
     use HasPaymentPlan;
 
     /** The services at one counter. */
-    public const SERVICE_TYPES = ['visit_visa', 'e_visa', 'passporting', 'citizenship'];
+    public const SERVICE_TYPES = ['visit_visa', 'immigrant', 'e_visa', 'passporting', 'citizenship'];
 
     /** The services that run the Step 0 to Step 6 process (the same wizard, stepper and stage panels). */
-    public const STEP_SERVICES = ['visit_visa', 'e_visa', 'passporting', 'citizenship'];
+    public const STEP_SERVICES = ['visit_visa', 'immigrant', 'e_visa', 'passporting', 'citizenship'];
+
+    /** The services whose agreement and fee come first: the file opens on them, then goes to the admin and the cashier. */
+    public const FEE_FIRST_SERVICES = ['immigrant', 'e_visa', 'passporting', 'citizenship'];
 
     /** What the counter calls each service. */
     public const SERVICE_LABELS = [
         'visit_visa' => 'Non-Immigrant',
+        'immigrant' => 'Immigrant',
         'e_visa' => 'E-Visa',
         'passporting' => 'Passporting',
         'citizenship' => 'Citizenship',
@@ -241,7 +245,26 @@ class VisaApplication extends Model
         'citizenship' => [
             'pending', 'agreement', 'requirements', 'appointment', 'result',
         ],
+        // Immigrant (config/immigrant_visas.php): the agreement and fee, the documents, then the visa type's own phases.
+        'immigrant' => [
+            'pending', 'agreement', 'requirements', 'drafting', 'lodged', 'appointment', 'result',
+        ],
     ];
+
+    /** The Immigrant process, Step 0 to Step 7; a visa type names Steps 4 to 7 its own way (config/immigrant_visas.php). */
+    public const IMMIGRANT_STEPS = [
+        0 => 'Visa Type & What to Check',
+        1 => 'Client Information',
+        2 => 'Service Agreement & Fees',
+        3 => 'Collect Documents & Acknowledgment',
+        4 => 'Petition / Application',
+        5 => 'Processing & Submission',
+        6 => 'Interview, Medical & Biometrics',
+        7 => 'Decision & Case Closure',
+    ];
+
+    /** The Immigrant stages worked from the visa type's own tick-list. */
+    public const IMMIGRANT_PHASES = ['drafting', 'lodged', 'appointment'];
 
     /** The Non-Immigrant flow's own names for its stages: Step 0 to Step 5 of the office's processing flow. */
     public const VISIT_VISA_LABELS = [
@@ -474,7 +497,7 @@ class VisaApplication extends Model
      */
     public function flowKey(): ?string
     {
-        return $this->checklist()['flow'] ?? $this->destination_country;
+        return $this->isImmigrant() ? null : ($this->checklist()['flow'] ?? $this->destination_country);
     }
 
     /** The destination's own Non-Immigrant flow (config/visa_flows.php), or null for the standard one. */
@@ -496,6 +519,10 @@ class VisaApplication extends Model
      */
     public function stageTasks(?string $stage = null): array
     {
+        if ($this->isImmigrant()) {
+            return $this->immigrantVisa()['tasks'][$stage ?? $this->status] ?? [];
+        }
+
         // Japan and Korea: the hand-over to the liaison agency replaces the Submission tick-list.
         if (($stage ?? $this->status) === 'lodged' && $this->liaison() !== null) {
             return [];
@@ -721,6 +748,8 @@ class VisaApplication extends Model
         return match (true) {
             // A finished file whose result was a denial is not "released": it says Denied.
             $stage === 'released' && $this->result === 'denied' => 'Denied',
+            $this->isImmigrant() && $stage === 'released' => 'Released',
+            $this->isImmigrant() && ($at = array_search($stage, $this->stages(), true)) !== false => $this->stepTitles()[$at + 1],
             $this->isEVisa() && isset(self::E_VISA_LABELS[$stage]) => self::E_VISA_LABELS[$stage],
             $this->service_type === 'passporting' && isset(self::PASSPORT_LABELS[$stage]) => self::PASSPORT_LABELS[$stage],
             $this->service_type === 'citizenship' && isset(self::CITIZENSHIP_LABELS[$stage]) => self::CITIZENSHIP_LABELS[$stage],
@@ -836,6 +865,11 @@ class VisaApplication extends Model
      */
     public function missingDocuments(): array
     {
+        if ($this->isImmigrant()) {
+            return array_values(array_map(fn (array $row) => $row['label'].' — '.$row['section'],
+                array_filter(array_merge(...array_values($this->immigrantChecklist())), fn (array $row) => ! $row['done'] && ! $row['optional'])));
+        }
+
         // An E-Visa destination with a guide (config/evisa_countries.php) has its own checklist.
         if ($this->eVisaGuide()) {
             return array_values(array_map(fn (array $row) => $row['label'], array_filter($this->eVisaChecklist(), fn (array $row) => ! $row['done'])));
@@ -880,6 +914,10 @@ class VisaApplication extends Model
         // An amount changed after the client signed: the client signs the new agreement first.
         if ($this->agreement_resign_needed) {
             return 'The amounts changed after the client signed. Print the new agreement and record that the client signed it.';
+        }
+
+        if ($this->isImmigrant()) {
+            return $this->immigrantBlocker();
         }
 
         if ($this->isFeeFirst()) {
@@ -961,6 +999,34 @@ class VisaApplication extends Model
                 default => null,
             },
             default => null,
+        };
+    }
+
+    /**
+     * Immigrant: the assessment, agreement, fee and payment; the documents and their Acknowledgment; then each phase's
+     * tick-list and what it records. The service fee is settled before the interview stage.
+     */
+    private function immigrantBlocker(): ?string
+    {
+        $ticks = ($unticked = $this->untickedTasks()) !== [] ? 'Still to tick off: '.implode('; ', $unticked).'.' : null;
+        $records = ($missing = $this->missingRecords()) !== [] ? 'Enter: '.implode(', ', $missing).'.' : null;
+
+        return match ($this->status) {
+            'pending', 'agreement' => $this->eVisaBlocker() ?? $ticks,
+            'requirements' => match (true) {
+                ($missing = $this->missingDocuments()) !== [] => 'Still missing: '.implode('; ', $missing).'.',
+                $this->acknowledgement_signed_at === null => 'Record that the client signed the Acknowledgment of Documents.',
+                default => null,
+            },
+            'lodged' => $ticks ?? $records ?? ($this->isFullyPaid() ? null
+                : 'The service fee must be fully paid before '.$this->stageLabel('appointment').': the cashier collects the balance of '.$this->currency.' '.number_format($this->outstandingBalance(), 2).'.'),
+            'result' => match (true) {
+                blank($this->result) => 'Record the application result.',
+                // A refused or withdrawn application has no visa to check or trip to brief on.
+                $this->result === 'approved' => $ticks,
+                default => null,
+            },
+            default => $ticks ?? $records,
         };
     }
 
@@ -1164,7 +1230,7 @@ class VisaApplication extends Model
     {
         $query->where(fn ($cleared) => $cleared->whereNull('approval_status')->orWhere('approval_status', self::APPROVAL_APPROVED))
             // An E-Visa is paid only after the agent sent it to the admin and it was approved.
-            ->where(fn ($feeFirst) => $feeFirst->whereNotIn('service_type', ['e_visa', 'passporting', 'citizenship'])->orWhere('approval_status', self::APPROVAL_APPROVED))
+            ->where(fn ($feeFirst) => $feeFirst->whereNotIn('service_type', self::FEE_FIRST_SERVICES)->orWhere('approval_status', self::APPROVAL_APPROVED))
             ->where('status', '!=', 'cancelled')
             ->where('total_amount', '>', 0)
             ->whereColumn('amount_paid', '<', 'total_amount');
@@ -1184,10 +1250,92 @@ class VisaApplication extends Model
         return $this->service_type === 'e_visa';
     }
 
-    /** E-Visa and Passporting: the agreement and fee come first (sent to the admin, then the cashier), then the documents. */
+    public function isImmigrant(): bool
+    {
+        return $this->service_type === 'immigrant';
+    }
+
+    /**
+     * The Immigrant file's visa type (config/immigrant_visas.php, kept in "purpose"), or null for any other service.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function immigrantVisa(): ?array
+    {
+        return $this->isImmigrant() ? (config('immigrant_visas') ?? [])[$this->purpose] ?? null : null;
+    }
+
+    /** What an email calls the Immigrant file: Australia's citizenship by descent is not a visa. */
+    public function immigrantServiceName(): string
+    {
+        return $this->purpose === 'au_citizenship' ? 'citizenship application' : 'immigrant visa application';
+    }
+
+    /** The Immigrant file's dependents: everyone on it but the main applicant. */
+    public function dependents(): int
+    {
+        return $this->isImmigrant() ? max(0, $this->applicants()->count() - 1) : 0;
+    }
+
+    /**
+     * What the current phase of an Immigrant file records (column => [label, type, required]).
+     *
+     * @return array<string, array{0: string, 1: string, 2: bool}>
+     */
+    public function stageRecords(): array
+    {
+        return $this->immigrantVisa()['records'][$this->status] ?? [];
+    }
+
+    /** @return list<string> the required ones not entered yet, by name */
+    public function missingRecords(): array
+    {
+        return collect($this->stageRecords())->filter(fn (array $record, string $column) => $record[2] && blank($this->getAttribute($column)))
+            ->map(fn (array $record) => $record[0])->values()->all();
+    }
+
+    /**
+     * The Immigrant checklist by section: each document with its uploaded files, how it was marked (received on paper,
+     * or not applicable to this client) and whether it is settled. An "if any" document never holds the file.
+     *
+     * @return array<string, list<array{key: string, label: string, section: string, optional: bool, files: Collection<int, VisaApplicationDocument>, mark: ?string, done: bool}>>
+     */
+    public function immigrantChecklist(): array
+    {
+        $visa = $this->immigrantVisa();
+        $marks = (array) (($this->checklist_progress ?? [])['immigrant'] ?? []);
+
+        return collect($visa['documents'] ?? [])->map(fn (array $rows, string $section) => collect($rows)->map(function (string|array $row, string $id) use ($section, $marks, $visa): array {
+            $key = $section.'.'.$id;
+            $files = $this->documents->where('checklist_item', 'immigrant:'.$key)->values();
+            $mark = $marks[$key] ?? null;
+
+            return [
+                'key' => $key,
+                'label' => is_array($row) ? $row['label'] : $row,
+                'section' => self::immigrantSection($visa, $section),
+                'optional' => is_array($row) && ! empty($row['optional']),
+                'files' => $files,
+                'mark' => $mark,
+                'done' => $mark !== null || $files->isNotEmpty(),
+            ];
+        })->values()->all())->all();
+    }
+
+    /** A checklist section's name: the applicant, the visa type's other party, or both. */
+    public static function immigrantSection(array $visa, string $section): string
+    {
+        return match ($section) {
+            'applicant' => 'Applicant',
+            'petitioner' => $visa['petitioner'],
+            default => 'Both',
+        };
+    }
+
+    /** Immigrant, E-Visa, Passporting and Citizenship: the agreement and fee come first (sent to the admin, then the cashier), then the documents. */
     public function isFeeFirst(): bool
     {
-        return in_array($this->service_type, ['e_visa', 'passporting', 'citizenship'], true);
+        return in_array($this->service_type, self::FEE_FIRST_SERVICES, true);
     }
 
     /**
@@ -1236,6 +1384,7 @@ class VisaApplication extends Model
             'e_visa' => self::E_VISA_STEPS,
             'passporting' => self::PASSPORT_STEPS,
             'citizenship' => self::CITIZENSHIP_STEPS,
+            'immigrant' => array_slice(self::IMMIGRANT_STEPS, 0, 4) + array_combine([4, 5, 6, 7], $this->immigrantVisa()['steps'] ?? array_slice(self::IMMIGRANT_STEPS, 4)),
             default => self::VISIT_VISA_STEPS,
         };
 
@@ -1367,14 +1516,16 @@ class VisaApplication extends Model
             'etravel' => ['Enter the e-Travel reference', 'current-step', 'Go to this step'],
             'payment' => [$this->usesSteps() ? 'Collect the down payment' : 'Collect the payment', 'fees', 'Go to payment'],
             'acknowledged' => ['Get the Acknowledgment of Documents signed', 'current-step', 'Go to this step'],
-            'appointment' => ['Set the DFA appointment', 'current-step', 'Go to this step'],
+            'appointment' => [$this->isImmigrant() ? 'Finish '.$this->status_label : 'Set the DFA appointment', 'current-step', 'Go to this step'],
             'drafting' => [match (true) {
+                $this->isImmigrant() => 'Finish '.$this->status_label,
                 $this->liaison() !== null => 'Prepare the papers for the liaison agency',
                 $this->usesSteps() => 'Encode the details on the official website',
                 default => 'Draft and check the forms',
             }, 'current-step', 'Go to this step'],
             'lodged' => match (true) {
                 ! $this->usesSteps() => ['Record the result', 'current-step', 'Go to this step'],
+                $this->isImmigrant() && ($this->untickedTasks() !== [] || $this->missingRecords() !== []) => ['Finish '.$this->status_label, 'current-step', 'Go to this step'],
                 ! $this->isFullyPaid() => ['Collect the balance', 'fees', 'Go to payment'],
                 $this->liaison() !== null => ['Hand the papers to the liaison agency', 'current-step', 'Go to this step'],
                 default => ['Record the submission', 'current-step', 'Go to this step'],
@@ -1467,6 +1618,10 @@ class VisaApplication extends Model
     /** "Tourist E-Visa (DL), up to 90 days · Single entry", or null when the file has no guided visa type. */
     public function eVisaTypeLabel(): ?string
     {
+        if ($this->isImmigrant()) {
+            return $this->immigrantVisa()['label'] ?? null;
+        }
+
         $guide = $this->eVisaGuide();
         $type = $guide['visa_types'][$this->purpose] ?? null;
         if ($type === null) {

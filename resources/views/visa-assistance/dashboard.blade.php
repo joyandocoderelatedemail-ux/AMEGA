@@ -32,7 +32,7 @@
     <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div class="min-w-0">
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Visa Assistance Counter</h1>
-            <p class="mt-1 text-sm text-slate-500">Non-Immigrant, e-Visa and passporting &middot; {{ now()->format('l, F j, Y') }}</p>
+            <p class="mt-1 text-sm text-slate-500">Non-Immigrant, Immigrant, e-Visa, passporting and citizenship &middot; {{ now()->format('l, F j, Y') }}</p>
         </div>
 
         <div class="flex flex-col sm:flex-row gap-2">

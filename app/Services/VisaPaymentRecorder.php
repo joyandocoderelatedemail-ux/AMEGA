@@ -89,6 +89,7 @@ class VisaPaymentRecorder
                 'e_visa' => 'e-Visa application',
                 'passporting' => 'passport application',
                 'citizenship' => 'citizenship claim',
+                'immigrant' => $file->immigrantServiceName(),
                 default => 'visa application',
             },
             $file->reference, (string) $file->client_name, (string) $file->currency, $amount, $paid, $file->outstandingBalance(),

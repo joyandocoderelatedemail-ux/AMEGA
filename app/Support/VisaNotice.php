@@ -21,6 +21,7 @@ class VisaNotice
             'e_visa' => 'e-Visa application',
             'passporting' => 'passport application',
             'citizenship' => 'citizenship claim',
+            'immigrant' => $application->immigrantServiceName(),
             default => 'visa application',
         };
         $label = $application->status_label;

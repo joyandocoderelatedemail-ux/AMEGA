@@ -27,6 +27,7 @@ use App\Support\Countries;
 use App\Support\DateRange;
 use App\Support\DocumentStorage;
 use App\Support\FormSpec;
+use App\Support\ImmigrantPrices;
 use App\Support\ServiceList;
 use App\Support\VisaChecklist;
 use App\Support\VisaFlow;
@@ -96,6 +97,7 @@ class VisaApplicationController extends Controller
             'eVisas' => VisaApplication::where('service_type', 'e_visa')->count(),
             'passporting' => VisaApplication::where('service_type', 'passporting')->count(),
             'citizenship' => VisaApplication::where('service_type', 'citizenship')->count(),
+            'immigrant' => VisaApplication::where('service_type', 'immigrant')->count(),
             'open' => VisaApplication::whereNotIn('status', ['released', 'cancelled'])->count(),
         ];
 
@@ -224,7 +226,13 @@ class VisaApplicationController extends Controller
     {
         $client = $request->filled('client') ? User::where('role', 'client')->find($request->integer('client')) : null;
 
-        return view($this->stepService($request) !== 'visit_visa' ? 'visa-assistance.visit-visa.e-visa-wizard' : 'visa-assistance.visit-visa.wizard', [
+        $view = match ($this->stepService($request)) {
+            'visit_visa' => 'wizard',
+            'immigrant' => 'immigrant-wizard',
+            default => 'e-visa-wizard',
+        };
+
+        return view('visa-assistance.visit-visa.'.$view, [
             'countryRates' => VisaPricingTier::destinationRates(),
             'serviceType' => $this->stepService($request),
             'serviceLabel' => VisaApplication::SERVICE_LABELS[$this->stepService($request)],
@@ -237,7 +245,7 @@ class VisaApplicationController extends Controller
     /** The service a new step-by-step file is for: E-Visa on request, otherwise Non-Immigrant. */
     private function stepService(Request $request): string
     {
-        return in_array($request->input('service'), ['e_visa', 'passporting', 'citizenship'], true) ? $request->input('service') : 'visit_visa';
+        return in_array($request->input('service'), VisaApplication::FEE_FIRST_SERVICES, true) ? $request->input('service') : 'visit_visa';
     }
 
     /** @return array<string, mixed> the client as the searches list them, with the details an applicant is filled from */
@@ -360,13 +368,18 @@ class VisaApplicationController extends Controller
         if ($serviceType === 'e_visa') {
             [$purpose, $entryType] = $this->eVisaType($validated, $destinationCountry);
         }
+        // An Immigrant file's visa type sets its country.
+        if ($serviceType === 'immigrant') {
+            $purpose = $validated['purpose'];
+            $destinationCountry = config('immigrant_visas')[$purpose]['country'];
+        }
 
         // The destination's draft form (the country's application form, see VisaWorksheets): filled in on this
         // same page before the file can be sent to the admin, not left for later. A destination with no form
         // (not every country has one yet) has nothing to fill in here. The wizard shows one panel per possible
         // destination, each under its own "form_<worksheet>" key, so only the one resolved here is read or
         // required; an unseen, hidden panel's blank fields never reach the file.
-        $isEVisa = in_array($serviceType, ['e_visa', 'passporting', 'citizenship'], true);
+        $isEVisa = in_array($serviceType, VisaApplication::FEE_FIRST_SERVICES, true);
         $worksheet = $serviceType === 'visit_visa' ? VisaWorksheets::resolve($destinationCountry, $checklistKey, $purpose) : null;
         $draftForm = [];
 
@@ -457,7 +470,7 @@ class VisaApplicationController extends Controller
         }
 
         // A group E-Visa: the other applicants typed on Step 1. A copied file with several people is a group too.
-        if ($serviceType === 'e_visa') {
+        if (in_array($serviceType, ['e_visa', 'immigrant'], true)) {
             foreach ($application->isGroupPackage() ? array_values($validated['members'] ?? []) : [] as $member) {
                 $picked = filled($member['client_id'] ?? null) ? User::where('role', 'client')->find($member['client_id']) : null;
                 unset($member['client_id']);
@@ -466,6 +479,11 @@ class VisaApplicationController extends Controller
             if (! $application->isGroupPackage() && $application->applicants()->count() > 1) {
                 $application->update(['applicant_type' => 'group']);
             }
+        }
+
+        // An Immigrant file starts from the price list: the applicant and each dependent. The agent can still change it at Step 2.
+        if ($serviceType === 'immigrant' && ($price = ImmigrantPrices::total((string) $purpose, $application->dependents())) !== null) {
+            $application->update(['service_fee' => $price, 'visa_fee' => 0, 'total_amount' => $price]);
         }
 
         // An E-Visa goes to the admin later, at Step 4 with its fee; the others are sent as they are opened.
@@ -494,10 +512,10 @@ class VisaApplicationController extends Controller
             'client_phone' => $application->client_phone,
             'destination_country' => $application->service_type === 'passporting' ? null : $application->destination_country,
             'checklist_key' => $application->service_type === 'visit_visa' ? $application->checklist_key : null,
-            'purpose' => $application->service_type === 'visit_visa' ? $application->purpose : null,
+            'purpose' => in_array($application->service_type, ['visit_visa', 'immigrant'], true) ? $application->purpose : null,
             'processing_speed' => $application->service_type === 'visit_visa' ? $application->processing_speed : null,
             'pax' => $application->service_type === 'visit_visa' ? max(1, $application->applicants->count()) : null,
-            'applicant_type' => $application->service_type === 'e_visa' ? $application->applicant_type : null,
+            'applicant_type' => in_array($application->service_type, ['e_visa', 'immigrant'], true) ? $application->applicant_type : null,
             'passport_type' => $application->passport_type,
             'embassy_country' => $application->embassy_country,
             'claim_type' => $application->service_type === 'citizenship' ? $application->purpose : null,
@@ -658,6 +676,14 @@ class VisaApplicationController extends Controller
         if ($application->isEVisa()) {
             [$purpose, $entryType] = $this->eVisaType($validated, $destinationCountry ?: $application->destination_country, $application);
         }
+        if ($application->isImmigrant()) {
+            $purpose = $validated['purpose'] ?? $application->purpose;
+            // The fee, steps and checklist all follow the visa type: it is fixed once the admin has the file.
+            if ($purpose !== $application->purpose && $application->approval_status !== null && ! $application->isReturned()) {
+                throw ValidationException::withMessages(['purpose' => 'The visa type is fixed once the file is with the admin or approved. Open a new file for another visa type.']);
+            }
+            $destinationCountry = config('immigrant_visas')[$purpose]['country'] ?? $application->destination_country;
+        }
 
         $rushFee = ($application->usesSteps() && $processingSpeed === 'rush')
             ? VisaPricingTier::amountFor('visit_visa', 'Rush')
@@ -708,8 +734,8 @@ class VisaApplicationController extends Controller
         $application->syncCostLines(Auth::id());
         $resign = $application->feesChangedAfterSigning($feesBefore, $request->user());
 
-        // An E-Visa still at Step 2 is sent from there, with its applicants and fee, not by an edit.
-        if (! ($application->isEVisa() && $application->status === 'agreement' && $application->approval_status === null)) {
+        // An E-Visa or Immigrant file still at Step 2 is sent from there, with its applicants and fee, not by an edit.
+        if (! (($application->isEVisa() || $application->isImmigrant()) && $application->status === 'agreement' && $application->approval_status === null)) {
             DeskApproval::saved($application, $request->user(), 'Visa Assistance', (string) $application->client_name, 'admin.visa-approvals.index', $application->wasChanged());
         }
 
@@ -845,6 +871,10 @@ class VisaApplicationController extends Controller
 
         $isVisit = $application->usesSteps();
 
+        if ($application->isImmigrant() && in_array($application->status, VisaApplication::IMMIGRANT_PHASES, true) && $request->input('action') !== 'tasks') {
+            return $this->recordImmigrantPhase($request, $application);
+        }
+
         // The destination's tick-list for this stage (New Zealand): what is ticked is kept on the file.
         if ($request->input('action') === 'tasks') {
             $tasks = $application->stageTasks();
@@ -958,6 +988,26 @@ class VisaApplicationController extends Controller
         }
 
         return $response;
+    }
+
+    /** An Immigrant phase's dates and reference numbers (config/immigrant_visas.php 'records'); each can be filled in as it comes. */
+    private function recordImmigrantPhase(Request $request, VisaApplication $application): RedirectResponse
+    {
+        $records = $application->stageRecords();
+        if ($records === []) {
+            return back()->with('error', 'There is nothing to record at this stage.');
+        }
+
+        $validated = $request->validate(
+            array_map(fn (array $record): array => ['nullable', ...($record[1] === 'date' ? ['date'] : ['string', 'max:100'])], $records),
+            [],
+            array_map(fn (array $record): string => $record[0], $records),
+        );
+        $application->forceFill($validated)->save();
+
+        ActivityLogger::log('Visa Assistance', 'RECORD_STAGE', "Recorded {$application->status_label} on {$application->reference}");
+
+        return back()->with('success', $application->status_label.': details saved.');
     }
 
     /**
@@ -1700,6 +1750,36 @@ class VisaApplicationController extends Controller
         return back()->with('success', 'Additional document requested.');
     }
 
+    /** An Immigrant document with nothing to upload: received on paper, not applicable to this client, or the mark taken off. */
+    public function markImmigrantDocument(Request $request, VisaApplication $application): RedirectResponse
+    {
+        if ($locked = $this->releasedRefusal($application)) {
+            return $locked;
+        }
+
+        $validated = $request->validate(['item' => ['required', 'string', 'max:60'], 'mark' => ['nullable', 'in:paper,na']]);
+        $row = collect($application->immigrantChecklist())->collapse()->firstWhere('key', $validated['item']);
+        if ($row === null) {
+            return back()->with('error', 'That document is not on this file\'s checklist.');
+        }
+
+        $progress = $application->checklist_progress ?? [];
+        $mark = $validated['mark'] ?? null;
+        $progress['immigrant'] = $mark === null
+            ? array_diff_key((array) ($progress['immigrant'] ?? []), [$row['key'] => 1])
+            : [$row['key'] => $mark] + (array) ($progress['immigrant'] ?? []);
+        $application->forceFill(['checklist_progress' => $progress])->save();
+
+        $said = match ($mark) {
+            'paper' => 'received on paper',
+            'na' => 'not applicable',
+            default => 'unmarked',
+        };
+        ActivityLogger::log('Visa Assistance', 'CHECKLIST', "'{$row['label']}' ({$row['section']}): {$said} on {$application->reference}");
+
+        return back()->with('success', "{$row['label']}: {$said}.");
+    }
+
     /**
      * A guided E-Visa's Step 3 document (config/evisa_countries.php) handed over on paper with nothing to upload: tick
      * it as received, or untick it.
@@ -1891,6 +1971,7 @@ class VisaApplicationController extends Controller
                 'e_visa' => 'e-Visa',
                 'passporting' => 'Passport',
                 'citizenship' => 'US Citizenship',
+                'immigrant' => $application->eVisaTypeLabel() ?? 'Immigrant visa',
                 default => ($variant['label'] ?? ucfirst((string) $application->purpose)).' visa',
             }),
             'country' => mb_strtoupper((string) ($application->destination_country ?: $application->embassy_country)),
@@ -1908,7 +1989,7 @@ class VisaApplicationController extends Controller
     {
         $named = max(1, $application->applicants->count());
         // A group E-Visa names everyone it is priced for.
-        if ($application->isEVisaGroup()) {
+        if ($application->isEVisaGroup() || $application->isImmigrant()) {
             return $named;
         }
         // A destination priced by visa duration (the UAE) is priced by the file's own duration.
@@ -2226,8 +2307,21 @@ class VisaApplicationController extends Controller
             $request->merge(['document_name' => $itemLabel]);
         }
 
+        // A file for one of an Immigrant file's documents (config/immigrant_visas.php): named after it.
+        $immigrantItem = null;
+        if ($request->filled('immigrant_item')) {
+            $row = collect($application->immigrantChecklist())->collapse()->firstWhere('key', (string) $request->input('immigrant_item'));
+            if ($row === null) {
+                return $request->expectsJson()
+                    ? response()->json(['message' => 'That document is not on this file\'s checklist.'], 422)
+                    : back()->with('error', 'That document is not on this file\'s checklist.');
+            }
+            $immigrantItem = $row['key'];
+            $request->merge(['document_name' => mb_substr($row['label'], 0, 255)]);
+        }
+
         // An E-Visa has no list of documents: the agent types what each one is.
-        $typed = $application->isEVisa() && $request->has('document_name');
+        $typed = ($application->isEVisa() || $immigrantItem !== null) && $request->has('document_name');
         if ($typed) {
             $name = trim((string) $request->validate(['document_name' => ['required', 'string', 'max:255']], ['document_name.required' => 'Type what the document is.'])['document_name']);
             $request->merge(['document_type' => VisaApplicationDocument::typeForName($name), 'remarks' => $name]);
@@ -2268,7 +2362,12 @@ class VisaApplicationController extends Controller
                 'document_type' => $validated['document_type'],
                 // An "other" document, or one named by hand, says what it is.
                 'remarks' => $typed || $validated['document_type'] === 'other' ? ($validated['remarks'] ?? null) : null,
-                'checklist_item' => $forRequest !== null ? 'request:'.$forRequest : ($evisaItem !== null ? 'evisa:'.$evisaItem : null),
+                'checklist_item' => match (true) {
+                    $forRequest !== null => 'request:'.$forRequest,
+                    $evisaItem !== null => 'evisa:'.$evisaItem,
+                    $immigrantItem !== null => 'immigrant:'.$immigrantItem,
+                    default => null,
+                },
                 'file_path' => $file->store($folder, DocumentStorage::diskName()),
                 'original_name' => $file->getClientOriginalName(),
                 'file_size' => $file->getSize(),
@@ -2383,7 +2482,14 @@ class VisaApplicationController extends Controller
             $rules['etravel_reference'] = ['nullable', 'string', 'max:255'];
         }
 
-        if ($serviceType === 'e_visa') {
+        if ($serviceType === 'immigrant') {
+            $onStore = request()->routeIs('visa.applications.store');
+            $rules['purpose'] = [$onStore ? 'required' : 'nullable', Rule::in(array_keys(config('immigrant_visas')))];
+            // The petitioner, sponsor, parent or late spouse: kept in the same field as Citizenship's US citizen parent.
+            $rules['us_citizen_parent'] = [$onStore ? 'required' : 'nullable', 'string', 'max:255'];
+        }
+
+        if (in_array($serviceType, ['e_visa', 'immigrant'], true)) {
             $rules['applicant_type'] = ['nullable', 'in:'.implode(',', VisaApplication::APPLICANT_TYPES)];
             // The other people of a group, typed on Step 1; read only when the file is a group.
             if (request()->input('applicant_type') === 'group' && request()->routeIs('visa.applications.store')) {
@@ -2533,7 +2639,7 @@ class VisaApplicationController extends Controller
 
         // Sending always counts as a change: the admin sees the fee as it stands now.
         DeskApproval::saved($application, $request->user(), 'Visa Assistance', (string) $application->client_name, 'admin.visa-approvals.index');
-        ActivityLogger::log('Visa Assistance', 'SEND', "Sent e-Visa {$application->reference} to the admin for approval");
+        ActivityLogger::log('Visa Assistance', 'SEND', "Sent {$application->reference} to the admin for approval");
 
         return back()->with('success', $application->isAwaitingApproval()
             ? 'Sent to the admin. Once approved it goes to the cashier for payment.'
@@ -2575,6 +2681,7 @@ class VisaApplicationController extends Controller
             'e_visa' => 'e-Visa application',
             'passporting' => 'passport application',
             'citizenship' => 'citizenship claim',
+            'immigrant' => $application->immigrantServiceName(),
             default => 'visa application',
         };
     }

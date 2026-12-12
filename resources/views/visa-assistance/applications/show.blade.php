@@ -205,7 +205,7 @@
             <div class="flex flex-wrap gap-x-6 gap-y-2 mt-4 pt-4 border-t border-gray-100">
                 @if($application->appointment_at)
                     <div class="text-[11px]">
-                        <span class="font-bold uppercase tracking-wider text-dark/40">DFA Appointment</span>
+                        <span class="font-bold uppercase tracking-wider text-dark/40">{{ $application->isImmigrant() ? ($application->immigrantVisa()['records']['appointment']['appointment_at'][0] ?? 'Appointment') : 'DFA Appointment' }}</span>
                         <span class="ml-2 font-semibold text-dark">{{ $application->appointment_at->format('M d, Y') }}</span>
                     </div>
                 @endif
@@ -232,11 +232,11 @@
     </div>
 
     {{-- Non-Immigrant steps 2 to 5 show no applicants or file details; only the step panel (and Fees at Step 5). --}}
-    @php $hideDetails = ($application->service_type === 'visit_visa' && in_array($application->status, ['agreement', 'requirements', 'drafting', 'lodged', 'result'], true)) || ($application->isFeeFirst() && in_array($application->status, ['agreement', 'requirements', 'drafting', 'appointment', 'result'], true)); @endphp
+    @php $hideDetails = ($application->service_type === 'visit_visa' && in_array($application->status, ['agreement', 'requirements', 'drafting', 'lodged', 'result'], true)) || ($application->isFeeFirst() && in_array($application->status, ['agreement', 'requirements', 'drafting', 'lodged', 'appointment', 'result'], true)); @endphp
     {{-- E-Visa Step 3 shows Fees only while a balance is outstanding. --}}
     @php $eVisaOwes = $application->isFeeFirst() && $application->status === 'requirements' && $application->outstandingBalance() > 0; @endphp
     {{-- A group E-Visa lists its people at Step 2, where they set the fee; locked once the file is with the admin. --}}
-    @php $groupPeople = $application->isEVisaGroup() && $application->status === 'agreement'; $peopleLocked = $application->applicantsLocked(); @endphp
+    @php $groupPeople = ($application->isEVisaGroup() || $application->isImmigrant()) && $application->status === 'agreement'; $peopleLocked = $application->applicantsLocked(); @endphp
     @if (! $hideDetails || $groupPeople)
     <!-- Applicants -->
     <div id="applicants" class="scroll-mt-32 rounded-2xl bg-white border border-gray-200 shadow-card overflow-hidden mb-6"
@@ -244,7 +244,7 @@
         <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
             <div>
                 <h2 class="font-heading text-sm font-extrabold text-dark">Applicants</h2>
-                <p class="text-[11px] text-dark/45 mt-0.5">{{ $application->applicants->count() }} on this file{{ $groupPeople ? ($peopleLocked ? ' · locked with the fee' : ' · the fee is per person') : '' }}</p>
+                <p class="text-[11px] text-dark/45 mt-0.5">{{ $application->applicants->count() }} on this file{{ $groupPeople ? ($peopleLocked ? ' · locked with the fee' : ($application->isImmigrant() ? ' · dependents count in the fee' : ' · the fee is per person')) : '' }}</p>
             </div>
             @unless ($peopleLocked)
             <button type="button" @click="adding = !adding"
@@ -459,7 +459,7 @@
                     </div>
                     <div>
                         <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Purpose</dt>
-                        <dd class="text-xs font-semibold text-dark mt-0.5">{{ ucfirst((string) $application->purpose) ?: '—' }}</dd>
+                        <dd class="text-xs font-semibold text-dark mt-0.5">{{ $application->isImmigrant() ? 'Immigrant' : (ucfirst((string) $application->purpose) ?: '—') }}</dd>
                     </div>
                     @if (isset(\App\Models\VisaApplication::APPLICATION_KINDS[$application->application_kind]))
                         <div>
@@ -519,6 +519,17 @@
                     <div>
                         <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Application Type</dt>
                         <dd class="text-xs font-semibold text-dark mt-0.5 capitalize">{{ $application->applicant_type }}</dd>
+                    </div>
+                @endif
+
+                @if ($application->isImmigrant())
+                    <div>
+                        <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Visa Type</dt>
+                        <dd class="text-xs font-semibold text-dark mt-0.5">{{ $application->eVisaTypeLabel() ?? '—' }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">{{ $application->immigrantVisa()['petitioner'] ?? 'Petitioner' }}</dt>
+                        <dd class="text-xs font-semibold text-dark mt-0.5">{{ $application->us_citizen_parent ?: '—' }}</dd>
                     </div>
                 @endif
 

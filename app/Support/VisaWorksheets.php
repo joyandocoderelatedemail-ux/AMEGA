@@ -83,7 +83,8 @@ class VisaWorksheets
     /** The form a file's applicants fill in: its destination's, with Australia's business visa form for a business trip. */
     public static function forFile(VisaApplication $application): ?string
     {
-        return self::resolve($application->destination_country, $application->checklist_key, $application->purpose);
+        // A country's form is its tourist or business one: an Immigrant file has none of these.
+        return $application->isImmigrant() ? null : self::resolve($application->destination_country, $application->checklist_key, $application->purpose);
     }
 
     /** Every form a destination has, for its blank prints: the main one first. */

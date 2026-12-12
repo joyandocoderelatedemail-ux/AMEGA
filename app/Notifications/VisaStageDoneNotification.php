@@ -52,6 +52,10 @@ class VisaStageDoneNotification extends Notification
     {
         $application = $this->application;
 
+        if ($application->isImmigrant() && in_array($this->stage, VisaApplication::IMMIGRANT_PHASES, true)) {
+            return $application->stageLabel($this->stage).' is done.';
+        }
+
         // The Non-Immigrant steps that cover two things say both.
         if ($application->usesSteps()) {
             $line = match ($this->stage) {
@@ -92,6 +96,9 @@ class VisaStageDoneNotification extends Notification
             'passporting' => 'Your passport has been released. Please visit our office to collect it.',
             'citizenship' => 'Your citizenship claim is done. Please visit our office to collect your documents.',
             'e_visa' => 'Your e-Visa has been released.',
+            'immigrant' => $this->application->result === 'approved'
+                ? 'Good news: your '.$this->application->immigrantServiceName().' has been approved. Please visit our office to collect your documents.'
+                : 'The result of your '.$this->application->immigrantServiceName().' is in. Please contact our office and we will go through it with you.',
             default => $this->application->result === 'approved'
                 ? 'Good news: your visa has been approved. Please visit our office to collect your documents.'
                 : 'The result of your visa application is in. Please contact our office and we will go through it with you.',
@@ -113,6 +120,7 @@ class VisaStageDoneNotification extends Notification
             'e_visa' => 'e-Visa application',
             'passporting' => 'passport application',
             'citizenship' => 'citizenship claim',
+            'immigrant' => $this->application->immigrantServiceName(),
             default => 'visa application',
         };
     }

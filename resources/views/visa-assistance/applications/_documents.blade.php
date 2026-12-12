@@ -55,7 +55,7 @@
                             <div class="min-w-0">
                                 <p class="text-xs font-bold text-dark truncate">{{ $document->original_name ?: basename($document->file_path) }}</p>
                                 <p class="text-[10px] text-dark/45">
-                                    {{ $application->isEVisa() && $document->remarks ? $document->remarks : str_replace('_', ' ', $document->document_type).($document->remarks ? ': '.$document->remarks : '') }}
+                                    {{ ($application->isEVisa() || str_starts_with((string) $document->checklist_item, 'immigrant:')) && $document->remarks ? $document->remarks : str_replace('_', ' ', $document->document_type).($document->remarks ? ': '.$document->remarks : '') }}
                                     @if($document->applicant)
                                         <span class="text-dark/30">&middot;</span> {{ $document->applicant->full_name }}
                                     @endif

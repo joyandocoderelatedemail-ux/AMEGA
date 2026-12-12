@@ -8,7 +8,7 @@
     // An "other" document says what it is.
     // An E-Visa document is named by the agent.
     // A file for an additional-document request carries the request's own name.
-    $documentLabel = fn ($document) => ($application->isEVisa() || str_starts_with((string) $document->checklist_item, 'request:')) && filled($document->remarks) ? $document->remarks : $documentName($document->document_type).($document->document_type === 'other' && filled($document->remarks) ? ' ('.$document->remarks.')' : '');
+    $documentLabel = fn ($document) => ($application->isEVisa() || str_starts_with((string) $document->checklist_item, 'request:') || str_starts_with((string) $document->checklist_item, 'immigrant:')) && filled($document->remarks) ? $document->remarks : $documentName($document->document_type).($document->document_type === 'other' && filled($document->remarks) ? ' ('.$document->remarks.')' : '');
     // Files for an additional-document request are listed with that request, under its own heading, not here.
     $isRequestFile = fn ($document) => str_starts_with((string) $document->checklist_item, 'request:');
     $byApplicant = $application->documents->reject($isRequestFile)->groupBy(fn ($document) => $document->visa_applicant_id ?? 0);
@@ -99,6 +99,16 @@
             </tr>
         @endif
     </table>
+
+    {{-- An Immigrant file's documents handed over on paper, with nothing uploaded. --}}
+    @if (($paper = collect($application->immigrantChecklist())->collapse()->where('mark', 'paper')) && $paper->isNotEmpty())
+        <div class="section">Received on paper</div>
+        <table>
+            @foreach ($paper->groupBy('section') as $section => $rows)
+                <tr><th>{{ $section }}</th><td>{!! $rows->map(fn ($row) => e($row['label']))->implode('<br>') !!}</td></tr>
+            @endforeach
+        </table>
+    @endif
 
     @foreach ($additional as $day => $asked)
         <div class="section">Additional requirements requested on {{ $day }}</div>
