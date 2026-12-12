@@ -538,14 +538,21 @@
 
         @case ('lodged')
             {{-- A flow where AMEGA pays the visa fee (the UAE): asked, approved by an admin, paid, then submitted. --}}
-            @if ($application->usesSteps() && $application->flowRule('pays_visa_fee'))
+            @if ($application->usesSteps() && $application->paysVisaFee())
                 @include('visa-assistance.applications._visa-payout')
             @endif
-            @if ($application->usesSteps() && $application->flowRule('pays_visa_fee') && ! $application->visa_paid_out_at)
+            @if ($application->usesSteps() && $application->paysVisaFee() && ! $application->visa_paid_out_at)
                 <p class="text-xs text-dark/60">The submission is recorded once the visa fee is paid.</p>
                 @break
             @endif
-            {{-- Japan and Korea: the documents and visa fee go to the partner accredited agency first. --}}
+            @if ($application->visaPayer() === 'client')
+                <p class="mb-3 rounded-xl bg-gray-50 border border-gray-200 px-4 py-3 text-xs text-dark/70" data-client-pays><span class="font-bold text-dark">Visa payment: Client.</span> The client pays the visa fee directly, so it is not on our bill.</p>
+            @endif
+            {{-- China and the UAE, when a third party pays the visa fee. --}}
+            @if ($application->recordsThirdPartyPayment())
+                @include('visa-assistance.applications._third-party-fee')
+            @endif
+            {{-- Japan and Korea: the documents (and the visa fee, when the third party pays it) go to the liaison agency. --}}
             @if ($application->liaison())
                 @include('visa-assistance.applications._liaison', ['part' => 'handover'])
                 {{-- The hand-over is the submission: next is Awaiting Results. --}}

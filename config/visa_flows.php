@@ -11,6 +11,8 @@
  *  - document_statuses: Document Collection tracks Pending / Complete Documents / On Hold / For Verification, and
  *                       the file moves on only at Complete Documents
  *  - pays_visa_fee:     AMEGA pays the visa fee out (after its own admin approval) before submission
+ *  - visa_payer:        Step 1 asks who pays the visa fee (VisaApplication::VISA_PAYERS) and this is the usual answer; the
+ *                       file's answer then decides, in place of pays_visa_fee
  *  - appearance:        whether the embassy asks for an appointment and biometrics
  *  - asks_inviter:      the file records whether the client has an inviter (Step 0 lists the inviter's documents)
  *  - stage_tasks:       the destination's tick-list in config/visa_playbooks.php is shown on each stage, and the stage
@@ -34,6 +36,7 @@ return [
         'pays_visa_fee' => true,
         'appearance' => false,
         'asks_inviter' => true,
+        'visa_payer' => 'amega',
     ],
 
     // New Zealand Visa Application Process, Operational Workflow (December 2026). Its 13 steps fit the stages
@@ -101,6 +104,7 @@ return [
         'appearance' => false,
         'asks_inviter' => true,
         'stage_tasks' => true,
+        'visa_payer' => 'third_party',
     ],
 
     // South Korea Visa Application Step-by-Step Guide and Flow & Checklist (office, November 2026): the sub-category
@@ -125,6 +129,7 @@ return [
         'appearance' => false,
         'biometrics' => false,
         'asks_inviter' => true,
+        'visa_payer' => 'third_party',
     ],
 
     // China Visa Application Process Flow and China Visa Document Checklist (office, November 2026). Its 12 steps fit
@@ -150,6 +155,7 @@ return [
         'appearance' => false,
         'biometrics' => false,
         'asks_inviter' => true,
+        'visa_payer' => 'third_party',
     ],
 
     // Australia Visa Step-by-Step Guide (December 2026). Here the documents come in and are reviewed before the payment

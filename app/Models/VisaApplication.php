@@ -97,6 +97,53 @@ class VisaApplication extends Model
     /** Whether a Non-Immigrant visa is applied for new or renewed (asked at Step 1). */
     public const APPLICATION_KINDS = ['new' => 'New', 'renew' => 'Renew'];
 
+    /** Who pays the visa fee, where Step 1 asks it (a flow with 'visa_payer': Japan, Korea, China and the UAE). */
+    public const VISA_PAYERS = ['amega' => 'AMEGA', 'third_party' => 'Third party', 'client' => 'Client'];
+
+    /** Who pays this file's visa fee: the agent's answer, else the country's usual one; null where it is not asked. */
+    public function visaPayer(): ?string
+    {
+        $usual = $this->service_type === 'visit_visa' ? $this->flowRule('visa_payer') : null;
+
+        return $usual === null ? null : ($this->visa_payer ?? $usual);
+    }
+
+    /** AMEGA pays the visa fee out, after its own admin approval, before submission. */
+    public function paysVisaFee(): bool
+    {
+        $payer = $this->visaPayer();
+
+        return $payer === null ? (bool) $this->flowRule('pays_visa_fee') : $payer === 'amega';
+    }
+
+    /** A third party pays the visa fee where no liaison agency files the application (China, the UAE): recorded on its own. */
+    public function recordsThirdPartyPayment(): bool
+    {
+        return $this->visaPayer() === 'third_party' && $this->liaison() === null;
+    }
+
+    /** The visa fee goes to the liaison agency with the documents (Japan and Korea, paid by the third party). */
+    public function liaisonTakesFee(): bool
+    {
+        return $this->liaison() !== null && $this->visaPayer() === 'third_party';
+    }
+
+    /** The visa fee payment is under way or done, so who pays it can no longer change. */
+    public function visaPaymentStarted(): bool
+    {
+        return in_array($this->visa_payout_status, ['requested', 'approved'], true) || $this->visa_paid_out_at !== null || $this->liaison_handed_at !== null;
+    }
+
+    /** What the visa fee AMEGA pays still waits on. */
+    private function visaPayoutBlocker(): string
+    {
+        return match ($this->visa_payout_status) {
+            'requested' => 'The visa fee payment is waiting for admin approval.',
+            'approved' => 'The visa fee payment is approved: pay it, then record it with the receipt.',
+            default => 'Request the visa fee payment from the admin, then pay it and record it.',
+        };
+    }
+
     /** The statuses most flows track; a flow lists its own with 'document_statuses' => [keys] (China adds Requested and Incomplete). */
     public const STANDARD_DOCUMENT_STATUSES = ['pending', 'complete', 'on_hold', 'for_verification'];
 
@@ -328,6 +375,7 @@ class VisaApplication extends Model
         'visa_duration_days',
         'has_inviter',
         'application_kind',
+        'visa_payer',
         'documents_status',
     ];
 
@@ -457,7 +505,7 @@ class VisaApplication extends Model
     public function payoutRequestBlocker(): ?string
     {
         return match (true) {
-            ! $this->flowRule('pays_visa_fee') => 'This destination does not have AMEGA pay the visa fee.',
+            ! $this->paysVisaFee() => 'AMEGA does not pay the visa fee on this file.',
             $this->visa_paid_out_at !== null => 'The visa fee is already paid.',
             $this->visa_payout_status === 'requested' => 'The visa fee payment is already with the admin.',
             $this->visa_payout_status === 'approved' => 'The visa fee payment is already approved: record it once paid.',
@@ -546,7 +594,7 @@ class VisaApplication extends Model
      */
     public function visaFeeCostingRefusal(array $rows): ?string
     {
-        if (! $this->flowRule('pays_visa_fee') || $this->visa_paid_out_at !== null) {
+        if (! $this->paysVisaFee() || $this->visa_paid_out_at !== null) {
             return null;
         }
 
@@ -891,7 +939,10 @@ class VisaApplication extends Model
         if ($this->status === 'lodged' && $this->liaison() !== null) {
             return match (true) {
                 ! $this->isFullyPaid() => 'The file must be fully paid before the hand-over: the cashier collects the balance of '.$this->currency.' '.number_format($this->outstandingBalance(), 2).'.',
-                $this->liaison_handed_at === null => 'Record the hand-over to the liaison agency: the agency, the date, the visa fee paid to it and its receipt.',
+                $this->paysVisaFee() && $this->visa_paid_out_at === null => $this->visaPayoutBlocker(),
+                $this->liaison_handed_at === null => $this->liaisonTakesFee()
+                    ? 'Record the hand-over to the liaison agency: the agency, the date, the visa fee paid to it and its receipt.'
+                    : 'Record the hand-over to the liaison agency: the agency and the date.',
                 default => null,
             };
         }
@@ -933,13 +984,8 @@ class VisaApplication extends Model
             'lodged' => match (true) {
                 ! $this->isFullyPaid() => 'The file must be fully paid before submission: the cashier collects the balance of '.$this->currency.' '.number_format($this->outstandingBalance(), 2).'.',
                 // AMEGA pays the visa fee out (after its own admin approval) before submitting.
-                $this->flowRule('pays_visa_fee') && $this->visa_paid_out_at === null => match ($this->visa_payout_status) {
-                    'requested' => 'The visa fee payment is waiting for admin approval.',
-                    'approved' => 'The visa fee payment is approved: pay it, then record it with the receipt.',
-                    default => 'Request the visa fee payment from the admin, then pay it and record it.',
-                },
-                // Japan and Korea: the documents and visa fee go to the partner accredited agency, which files them.
-                $this->liaison() !== null && $this->liaison_handed_at === null => 'Record the hand-over to the liaison agency: the agency, the date, the visa fee paid to it and its receipt.',
+                $this->paysVisaFee() && $this->visa_paid_out_at === null => $this->visaPayoutBlocker(),
+                $this->recordsThirdPartyPayment() && $this->liaison_handed_at === null => 'Record the visa fee paid to the third party: its name, the date, the amount and the receipt.',
                 $this->lodged_at === null => 'Enter the date the application was submitted.',
                 // An embassy appearance has its appointment and biometrics; Australia and New Zealand have none.
                 $this->needsAppearance() && $this->appointment_at === null => 'Enter the appointment schedule.',

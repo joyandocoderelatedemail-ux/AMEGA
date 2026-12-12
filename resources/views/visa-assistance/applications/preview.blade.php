@@ -145,6 +145,12 @@
                 <div><dt class="{{ $dt }}">Service</dt><dd class="{{ $dd }}">{{ $label }}</dd></div>
                 @if ($application->usesSteps())
                     <div><dt class="{{ $dt }}">Destination</dt><dd class="{{ $dd }}">{{ $application->destination_country ?: '—' }}</dd></div>
+                    @if ($application->visaPayer())
+                        <div>
+                            <dt class="{{ $dt }}">Visa payment</dt>
+                            <dd class="{{ $dd }}">{{ \App\Models\VisaApplication::VISA_PAYERS[$application->visaPayer()] }}</dd>
+                        </div>
+                    @endif
                     @if ($application->eVisaTypeLabel())
                         <div><dt class="{{ $dt }}">Visa type</dt><dd class="{{ $dd }}">{{ $application->eVisaTypeLabel() }}</dd></div>
                     @endif
@@ -198,7 +204,7 @@
                     'paid' => (float) $application->amount_paid,
                     'group' => $application->isEVisaGroup() ? $application->feeHeadcount() : null,
                     'signed' => $application->agreement_signed_at !== null,
-                    'payout' => $application->flowRule('pays_visa_fee') && $application->visa_paid_out_at === null,
+                    'payout' => $application->paysVisaFee() && $application->visa_paid_out_at === null,
                 ]])
             @else
             <dl class="space-y-2 text-xs">

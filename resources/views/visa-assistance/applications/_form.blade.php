@@ -31,6 +31,9 @@
         'duration' => (string) old('visa_duration_days', $app->visa_duration_days ?? ''),
         // Destinations applied for by entries (China), and the file's answer.
         'entries' => collect(config('visa_flows'))->map(fn ($flow) => $flow['entries'] ?? [])->filter()->all(),
+        // Destinations that ask who pays the visa fee, with the usual answer, and the file's.
+        'payerDefaults' => collect(config('visa_flows'))->map(fn ($flow) => $flow['visa_payer'] ?? null)->filter()->all(),
+        'visaPayer' => (string) old('visa_payer', $app?->visaPayer() ?? ''),
         'entryType' => (string) old('entry_type', ($app?->service_type === 'visit_visa' ? $app->entry_type : '') ?? ''),
         // Destinations whose flow records whether the client has an inviter, and the file's answer: '1', '0' or ''.
         'inviterCountries' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['asks_inviter']))->keys()->values(),
@@ -229,6 +232,17 @@
                 @error('visa_duration_days') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
             </div>
             @if (($app->service_type ?? $currentService) === 'visit_visa')
+                <div x-show="asksPayer" x-cloak style="display: none">
+                    <label for="visa_payer" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">Visa payment (who pays the visa fee) *</label>
+                    <select id="visa_payer" name="visa_payer" x-model="visaPayer" @change="payerChanged()" :disabled="! asksPayer"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-dark text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary">
+                        @foreach (\App\Models\VisaApplication::VISA_PAYERS as $value => $text)
+                            <option value="{{ $value }}">{{ $text }}</option>
+                        @endforeach
+                    </select>
+                    <p x-show="clientPaysVisa" x-cloak class="mt-1 text-[10px] text-dark/45">The client pays it directly, so the visa fee on our bill is 0.</p>
+                    @error('visa_payer') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </div>
                 <div>
                     <label for="application_kind" class="block text-[10px] font-bold uppercase tracking-wider text-dark/50 mb-1">New or Renew</label>
                     <select id="application_kind" name="application_kind"
@@ -524,9 +538,17 @@
                 // A different destination offers different visa types; drop one that no longer applies.
                 this.$watch('destinationValue', () => {
                     if (!this.typeOptions.some(option => option.key === this.checklistKey)) this.checklistKey = '';
+                    this.visaPayer = (this.payerDefaults || {})[this.destinationValue] || '';
                 });
             },
 
+            get asksPayer() { return this.service === 'visit_visa' && !! (this.payerDefaults || {})[this.destinationValue]; },
+            get clientPaysVisa() { return this.asksPayer && this.visaPayer === 'client'; },
+            // The client pays the visa fee directly: it leaves our bill, and comes back when another payer is picked.
+            payerChanged() {
+                if (this.clientPaysVisa) this.visaFee = 0;
+                else if (! this.visaFee && this.rate) this.visaFee = this.rate.visa_fee * this.travellers;
+            },
             get durationOptions() { return Object.entries((this.durations || {})[this.destinationValue] || {}); },
             get flowEntryOptions() { return this.service === 'visit_visa' ? Object.entries((this.entries || {})[this.destinationValue] || {}) : []; },
             get asksInviter() { return (this.inviterCountries || []).includes(this.destinationValue); },
@@ -559,7 +581,7 @@
             applyRates() {
                 if (this.service === 'visit_visa' && this.rate) {
                     this.serviceFee = this.rate.service_fee * this.travellers;
-                    this.visaFee = this.rate.visa_fee * this.travellers;
+                    this.visaFee = this.clientPaysVisa ? 0 : this.rate.visa_fee * this.travellers;
                     this.fillInsurance();
                 } else if (this.service === 'e_visa' && this.eVisaRate > 0) {
                     this.serviceFee = this.eVisaRate * this.travellers;

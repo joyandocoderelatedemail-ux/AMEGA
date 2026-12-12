@@ -467,6 +467,12 @@
                             <dd class="text-xs font-semibold text-dark mt-0.5">{{ \App\Models\VisaApplication::APPLICATION_KINDS[$application->application_kind] }}</dd>
                         </div>
                     @endif
+                    @if ($application->visaPayer())
+                        <div>
+                            <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Visa payment</dt>
+                            <dd class="text-xs font-semibold text-dark mt-0.5">{{ \App\Models\VisaApplication::VISA_PAYERS[$application->visaPayer()] }}</dd>
+                        </div>
+                    @endif
                     @if ($application->flowEntryLabel())
                         <div>
                             <dt class="text-[10px] font-bold uppercase tracking-wider text-dark/40">Entry</dt>

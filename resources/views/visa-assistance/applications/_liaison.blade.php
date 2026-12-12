@@ -8,22 +8,25 @@
     $money = fn ($amount) => $application->currency.' '.number_format((float) $amount, 2);
     $receipts = $application->documents->where('document_type', 'visa_fee_receipt')->where('remarks', 'Liaison agency receipt')->values();
     $locked = $application->isReleasedLocked();
+    $takesFee = $application->liaisonTakesFee();
 @endphp
 @if ($liaison)
 <div class="rounded-xl border {{ ($part === 'handover' ? $application->liaison_handed_at : $application->liaison_returned_at) ? 'border-gray-100' : 'border-amber-200 bg-amber-50/40' }} p-4 mb-3" data-liaison>
     @if ($part === 'handover')
         <p class="text-xs font-bold text-dark">Filed through a liaison agency</p>
         <ol class="mt-1.5 mb-3 space-y-1 text-[11px] text-dark/70 list-decimal list-inside">
-            <li>Hand the complete documents and the visa fee to the partner accredited agency, and get its receipt.</li>
-            <li>The agency files the application at the {{ $liaison['filed_at'] }} and pays the embassy and visa centre fees.</li>
+            <li>Hand the complete documents{{ $takesFee ? ' and the visa fee' : '' }} to the partner accredited agency{{ $takesFee ? ', and get its receipt' : '' }}.</li>
+            <li>The agency files the application at the {{ $liaison['filed_at'] }}{{ $takesFee ? ' and pays the embassy and visa centre fees' : '' }}.</li>
             <li>The agency returns the passport with the result; check it, then release it to the client.</li>
         </ol>
-        <p class="text-[11px] text-dark/50 mb-3">{{ $liaison['note'] }}</p>
+        @if ($takesFee)
+            <p class="text-[11px] text-dark/50 mb-3">{{ $liaison['note'] }}</p>
+        @endif
 
         @if ($application->liaison_handed_at)
             <p class="text-xs font-semibold text-emerald-700">
                 Handed to <span class="font-bold">{{ $application->liaison_agency }}</span> on {{ $application->liaison_handed_at->format('M d, Y') }}
-                &middot; visa fee {{ $money($application->liaison_fee_amount) }}@if ($application->liaison_reference) &middot; reference <span class="font-mono">{{ $application->liaison_reference }}</span>@endif.
+                @if ($application->liaison_fee_amount !== null) &middot; visa fee {{ $money($application->liaison_fee_amount) }} @endif @if ($application->liaison_reference) &middot; reference <span class="font-mono">{{ $application->liaison_reference }}</span>@endif.
             </p>
             @foreach ($receipts as $receipt)
                 <div class="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
@@ -45,18 +48,20 @@
                     <input id="liaison_handed_at" type="date" name="liaison_handed_at" required max="{{ now()->toDateString() }}" value="{{ old('liaison_handed_at', now()->toDateString()) }}" class="{{ $field }}">
                     @error('liaison_handed_at') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                 </div>
+                @if ($takesFee)
                 <div>
                     <label for="liaison_fee_amount" class="{{ $label }}">Visa fee paid to the agency ({{ $application->currency }}) *</label>
                     <input id="liaison_fee_amount" type="number" name="liaison_fee_amount" required min="0" step="0.01" value="{{ old('liaison_fee_amount', (float) $application->visa_fee ?: '') }}" class="{{ $field }}">
                     @error('liaison_fee_amount') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                 </div>
+                @endif
                 <div>
                     <label for="liaison_reference" class="{{ $label }}">Agency reference</label>
                     <input id="liaison_reference" type="text" name="liaison_reference" maxlength="100" value="{{ old('liaison_reference') }}" placeholder="Their receipt or tracking number" class="{{ $field }}">
                 </div>
                 <div>
-                    <label for="liaison_receipt" class="{{ $label }}">Agency receipt *</label>
-                    <input id="liaison_receipt" type="file" name="receipt" required accept=".jpg,.jpeg,.png,.webp,.pdf"
+                    <label for="liaison_receipt" class="{{ $label }}">Agency receipt{{ $takesFee ? ' *' : '' }}</label>
+                    <input id="liaison_receipt" type="file" name="receipt" @required($takesFee) accept=".jpg,.jpeg,.png,.webp,.pdf"
                            class="w-full text-[11px] text-dark/70 file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-gray-100 file:text-dark/70 file:font-bold file:text-[11px]">
                     @error('receipt') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                 </div>

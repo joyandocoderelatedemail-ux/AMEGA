@@ -35,6 +35,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -388,6 +389,9 @@ class VisaApplicationController extends Controller
 
         $serviceFee = (float) ($validated['service_fee'] ?? 0);
         $visaFee = (float) ($validated['visa_fee'] ?? 0);
+        $visaPayer = $serviceType === 'visit_visa' ? $this->visaPayerAnswer($validated) : null;
+        // The client pays the visa fee directly: it is not billed here as well.
+        $visaFee = $visaPayer === 'client' ? 0.0 : $visaFee;
         $insuranceFee = (float) ($validated['insurance_fee'] ?? 0);
         $etravelFee = (float) ($validated['etravel_fee'] ?? 0);
 
@@ -408,6 +412,7 @@ class VisaApplicationController extends Controller
             'visa_duration_days' => $serviceType === 'visit_visa' ? $this->visaDuration($validated) : null,
             'has_inviter' => $serviceType === 'visit_visa' ? $this->hasInviter($validated) : null,
             'application_kind' => $serviceType === 'visit_visa' ? ($validated['application_kind'] ?? null) : null,
+            'visa_payer' => $visaPayer,
             // Australia and New Zealand are handled without an embassy appearance.
             ...$this->appearanceAnswers($validated, $destinationCountry, $serviceType),
             'processing_speed' => $processingSpeed,
@@ -660,6 +665,8 @@ class VisaApplicationController extends Controller
 
         $serviceFee = (float) ($validated['service_fee'] ?? 0);
         $visaFee = (float) ($validated['visa_fee'] ?? 0);
+        $visaPayer = $application->service_type === 'visit_visa' ? $this->visaPayerAnswer($validated, $application) : $application->visa_payer;
+        $visaFee = $application->service_type === 'visit_visa' && $visaPayer === 'client' ? 0.0 : $visaFee;
         $insuranceFee = (float) ($validated['insurance_fee'] ?? 0);
         $etravelFee = (float) ($validated['etravel_fee'] ?? 0);
         $feesBefore = $application->only([...array_keys(VisaApplication::COST_FEES), 'total_amount']);
@@ -676,6 +683,7 @@ class VisaApplicationController extends Controller
             'visa_duration_days' => $application->service_type === 'visit_visa' ? $this->visaDuration($validated) : $application->visa_duration_days,
             'has_inviter' => $application->service_type === 'visit_visa' ? $this->hasInviter($validated) : $application->has_inviter,
             'application_kind' => $application->service_type === 'visit_visa' ? ($validated['application_kind'] ?? $application->application_kind) : $application->application_kind,
+            'visa_payer' => $visaPayer,
             ...$this->appearanceAnswers($validated, $destinationCountry, $application->service_type, $application),
             'processing_speed' => $processingSpeed,
             'passport_type' => $validated['passport_type'] ?? null,
@@ -925,7 +933,7 @@ class VisaApplicationController extends Controller
         }
 
         // A flow where AMEGA pays the visa fee: nothing is submitted until it is paid (after the admin approved it).
-        if ($isVisit && $application->status === 'lodged' && $application->flowRule('pays_visa_fee') && $application->visa_paid_out_at === null) {
+        if ($isVisit && $application->status === 'lodged' && $application->paysVisaFee() && $application->visa_paid_out_at === null) {
             return back()->with('error', 'Pay the visa fee first: request it from the admin, then record the payment once it is approved and paid.');
         }
 
@@ -1205,6 +1213,9 @@ class VisaApplicationController extends Controller
         if ($locked = $this->releasedRefusal($application)) {
             return $locked;
         }
+        if ($request->input('action') === 'third_party') {
+            return $this->recordThirdPartyPayment($request, $application);
+        }
         if ($application->liaison() === null) {
             return back()->with('error', 'This destination is not filed through a liaison agency.');
         }
@@ -1227,12 +1238,18 @@ class VisaApplicationController extends Controller
             return back()->with('error', 'The hand-over is already recorded.');
         }
 
+        if ($application->paysVisaFee() && $application->visa_paid_out_at === null) {
+            return back()->with('error', 'Pay the visa fee first: request it from the admin, then record the payment once it is approved and paid.');
+        }
+
+        // The agency takes the visa fee only where the third party pays it; otherwise it takes the documents alone.
+        $takesFee = $application->liaisonTakesFee();
         $validated = $request->validate([
             'liaison_agency' => ['required', 'string', 'max:150'],
             'liaison_handed_at' => ['required', 'date', 'before_or_equal:today'],
-            'liaison_fee_amount' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+            'liaison_fee_amount' => $takesFee ? ['required', 'numeric', 'min:0', 'max:99999999.99'] : ['exclude'],
             'liaison_reference' => ['nullable', 'string', 'max:100'],
-            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+            'receipt' => [$takesFee ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
         ], [
             'liaison_agency.required' => 'Enter the name of the liaison agency.',
             'liaison_handed_at.before_or_equal' => 'The date cannot be in the future.',
@@ -1240,16 +1257,9 @@ class VisaApplicationController extends Controller
             'receipt.required' => 'Upload the agency\'s receipt.',
         ]);
 
-        $receipt = $request->file('receipt');
-        $application->documents()->create([
-            'document_type' => 'visa_fee_receipt',
-            'remarks' => 'Liaison agency receipt',
-            'file_path' => $receipt->store("visa/{$application->reference}", DocumentStorage::diskName()),
-            'original_name' => $receipt->getClientOriginalName(),
-            'file_size' => $receipt->getSize(),
-            'mime_type' => $receipt->getClientMimeType(),
-            'status' => 'uploaded',
-        ]);
+        if ($receipt = $request->file('receipt')) {
+            $this->storeFeeReceipt($application, $receipt, 'Liaison agency receipt');
+        }
         unset($validated['receipt']);
         // The hand-over is the submission: its date and the agency's reference are the file's own.
         $application->forceFill($validated + [
@@ -1257,9 +1267,75 @@ class VisaApplicationController extends Controller
             'embassy_reference' => $application->embassy_reference ?? ($validated['liaison_reference'] ?? null),
         ])->save();
 
-        ActivityLogger::log('Visa Assistance', 'LIAISON', "Handed {$application->reference} to {$validated['liaison_agency']} on {$validated['liaison_handed_at']} with a visa fee of {$application->currency} ".number_format((float) $validated['liaison_fee_amount'], 2));
+        ActivityLogger::log('Visa Assistance', 'LIAISON', "Handed {$application->reference} to {$validated['liaison_agency']} on {$validated['liaison_handed_at']}".($takesFee ? " with a visa fee of {$application->currency} ".number_format((float) $validated['liaison_fee_amount'], 2) : ', documents only'));
 
         return back()->with('success', 'Hand-over to the liaison agency recorded. Advance the file to Awaiting Results.');
+    }
+
+    /** China and the UAE, when a third party pays the visa fee: who, when, how much and the receipt. Recorded once. */
+    private function recordThirdPartyPayment(Request $request, VisaApplication $application): RedirectResponse
+    {
+        $refusal = match (true) {
+            ! $application->recordsThirdPartyPayment() => 'A third party does not pay the visa fee on this file.',
+            $application->status !== 'lodged' => 'The visa fee payment is recorded at the submission step.',
+            $application->liaison_handed_at !== null => 'The visa fee payment is already recorded.',
+            ! $application->isFullyPaid() => 'The client must pay in full at the cashier before the visa fee is paid.',
+            default => null,
+        };
+        if ($refusal !== null) {
+            return back()->with('error', $refusal);
+        }
+
+        $validated = $request->validate([
+            'liaison_agency' => ['required', 'string', 'max:150'],
+            'liaison_handed_at' => ['required', 'date', 'before_or_equal:today'],
+            'liaison_fee_amount' => ['required', 'numeric', 'min:0.01', 'max:99999999.99'],
+            'liaison_reference' => ['nullable', 'string', 'max:100'],
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+        ], [
+            'liaison_agency.required' => 'Enter the name of the third party.',
+            'liaison_handed_at.before_or_equal' => 'The date cannot be in the future.',
+            'liaison_fee_amount.required' => 'Enter the visa fee paid to the third party.',
+            'receipt.required' => 'Upload the receipt of the visa fee payment.',
+        ]);
+
+        $this->storeFeeReceipt($application, $request->file('receipt'), 'Third party receipt');
+        unset($validated['receipt']);
+        $application->forceFill($validated)->save();
+
+        ActivityLogger::log('Visa Assistance', 'THIRD_PARTY_FEE', "Paid the visa fee of {$application->currency} ".number_format((float) $validated['liaison_fee_amount'], 2)." on {$application->reference} through {$validated['liaison_agency']} ({$validated['liaison_handed_at']})");
+
+        return back()->with('success', 'Visa fee payment recorded.');
+    }
+
+    private function storeFeeReceipt(VisaApplication $application, UploadedFile $receipt, string $remarks): void
+    {
+        $application->documents()->create([
+            'document_type' => 'visa_fee_receipt',
+            'remarks' => $remarks,
+            'file_path' => $receipt->store("visa/{$application->reference}", DocumentStorage::diskName()),
+            'original_name' => $receipt->getClientOriginalName(),
+            'file_size' => $receipt->getSize(),
+            'mime_type' => $receipt->getClientMimeType(),
+            'status' => 'uploaded',
+        ]);
+    }
+
+    /**
+     * Who pays the visa fee (AMEGA, a third party or the client), for a destination that asks (config/visa_flows.php
+     * 'visa_payer'): the agent's answer, else what the file has, else the country's usual one. Fixed once the payment
+     * is with the admin, paid or recorded.
+     */
+    private function visaPayerAnswer(array $validated, ?VisaApplication $existing = null): ?string
+    {
+        $usual = VisaFlow::get($validated['destination_country'] ?? null, 'visa_payer');
+        $payer = $usual === null ? null : ($validated['visa_payer'] ?? $existing?->visa_payer ?? $usual);
+
+        if ($existing !== null && $existing->visaPaymentStarted() && $payer !== $existing->visaPayer()) {
+            throw ValidationException::withMessages(['visa_payer' => 'The visa fee payment has already started on this file, so who pays it can no longer change.']);
+        }
+
+        return $payer;
     }
 
     /** The entries applied for, for a destination that asks (config/visa_flows.php 'entries', China): required, and one it offers. */
@@ -2261,6 +2337,8 @@ class VisaApplicationController extends Controller
             $rules['entry_type'] = ['nullable', 'string', 'max:20'];
             // New or Renew: asked at Step 1 of a new file (the wizard requires it); older files may have none.
             $rules['application_kind'] = ['nullable', Rule::in(array_keys(VisaApplication::APPLICATION_KINDS))];
+            // Who pays the visa fee, where the flow asks it: see visaPayerAnswer().
+            $rules['visa_payer'] = ['nullable', Rule::in(array_keys(VisaApplication::VISA_PAYERS))];
             $rules['has_inviter'] = ['nullable', 'boolean'];
             // Does this client need an embassy appearance, and biometrics? Pre-filled from the country; see appearanceAnswers().
             $rules['requires_appearance'] = ['nullable', 'boolean'];

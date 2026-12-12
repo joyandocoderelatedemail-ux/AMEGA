@@ -263,7 +263,7 @@ class VisaApprovalController extends Controller
             default => collect(),
         };
 
-        // A visa fee AMEGA pays (VisaFlow 'pays_visa_fee') waits here too, in the tab of its own approval.
+        // A visa fee AMEGA pays (VisaApplication::paysVisaFee()) waits here too, in the tab of its own approval.
         $payouts = VisaApplication::with(['payoutRequestedBy:id,name', 'payoutReviewedBy:id,name'])
             ->where('visa_payout_status', ['pending' => 'requested', 'approved' => 'approved', 'returned' => 'returned'][$status] ?? '-')->get();
 
@@ -337,7 +337,7 @@ class VisaApprovalController extends Controller
                 'paid' => (float) $file->amount_paid,
                 'group' => $file->isEVisaGroup() ? $file->feeHeadcount() : null,
                 'signed' => $file->agreement_signed_at !== null,
-                'payout' => $file->flowRule('pays_visa_fee') && $file->visa_paid_out_at === null,
+                'payout' => $file->paysVisaFee() && $file->visa_paid_out_at === null,
             ] : null,
             'search' => implode(' ', [$file->reference, $label, $file->client_name, $file->destination_country, $file->acknowledgedBy?->name]),
         ];

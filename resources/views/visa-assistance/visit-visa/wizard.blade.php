@@ -41,6 +41,9 @@
         'entries' => collect(config('visa_flows'))->map(fn ($flow) => $flow['entries'] ?? [])->filter()->all(),
         'entryType' => (string) old('entry_type', ''),
         'applicationKind' => (string) old('application_kind', ''),
+        // Destinations that ask who pays the visa fee (Japan, Korea, China, the UAE), with the usual answer, and the answer.
+        'payerDefaults' => collect(config('visa_flows'))->map(fn ($flow) => $flow['visa_payer'] ?? null)->filter()->all(),
+        'visaPayer' => (string) old('visa_payer', ''),
         // Destinations whose flow records whether the client has an inviter (config/visa_flows.php), and the answer: '1', '0' or ''.
         'inviterCountries' => collect(config('visa_flows'))->filter(fn ($flow) => ! empty($flow['asks_inviter']))->keys()->values(),
         'hasInviter' => (string) old('has_inviter', ''),
@@ -75,7 +78,7 @@
     $startStep = match (true) {
         $firstError === null => 0,
         str_starts_with($firstError, 'client_') => 1,
-        in_array($firstError, ['destination_country', 'checklist_key', 'purpose', 'visa_duration_days', 'entry_type', 'application_kind', 'has_inviter'], true) => 1,
+        in_array($firstError, ['destination_country', 'checklist_key', 'purpose', 'visa_duration_days', 'entry_type', 'application_kind', 'visa_payer', 'has_inviter'], true) => 1,
         $firstError === 'processing_speed' => 3,
         str_starts_with($firstError, 'form_') => 4,
         default => 3,
@@ -148,8 +151,8 @@
                     <h4 class="text-sm font-bold text-dark">Japan and Korea: filed through a liaison agency</h4>
                     <p class="mt-1 text-xs text-dark/70 leading-relaxed">AMEGA does not file these at the visa centre itself. We assess the client and collect the documents; then:</p>
                     <ol class="mt-2 space-y-1 text-xs text-dark/75 list-decimal list-inside">
-                        <li>We hand the complete documents and the visa fee to our partner accredited agency, and keep its receipt.</li>
-                        <li>The agency files at the visa centre ({{ collect(config('visa_liaison', []))->pluck('filed_at')->implode('; ') }}) and pays the embassy and visa centre fees.</li>
+                        <li>We hand the complete documents to our partner accredited agency, with the visa fee when the third party pays it, and keep its receipt.</li>
+                        <li>The agency files at the visa centre ({{ collect(config('visa_liaison', []))->pluck('filed_at')->implode('; ') }}).</li>
                         <li>The agency returns the passport with the result; we check it and release it to the client.</li>
                     </ol>
                 </div>
@@ -388,6 +391,18 @@
                     </select>
                     <p x-show="problems.entry" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.entry"></p>
                 </div>
+                {{-- Who pays the visa fee (Japan, Korea, China, the UAE): decides the payment step at Submission. --}}
+                <fieldset x-show="asksPayer" x-cloak :disabled="! asksPayer" data-visa-payer>
+                    <legend class="{{ $label }}">Visa payment: who pays the visa fee? *</legend>
+                    <div class="flex flex-wrap gap-5 text-sm">
+                        @foreach (\App\Models\VisaApplication::VISA_PAYERS as $value => $text)
+                            <label class="inline-flex items-center gap-2"><input type="radio" name="visa_payer" value="{{ $value }}" x-model="visaPayer" @change="payerChanged()" class="text-primary focus:ring-primary"> {{ $text }}</label>
+                        @endforeach
+                    </div>
+                    <p class="mt-1 text-[11px] text-dark/55" x-text="{ amega: 'AMEGA pays it after the admin approves the payment.', third_party: 'We pay it through a third party and keep the receipt.', client: 'The client pays it directly, so it is not on our bill.' }[visaPayer] || ''"></p>
+                    <p x-show="problems.payer" x-cloak class="mt-1 text-[11px] font-semibold text-rose-600" x-text="problems.payer"></p>
+                    @error('visa_payer') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </fieldset>
                 {{-- New or Renew, for every destination. --}}
                 <fieldset>
                     <legend class="{{ $label }}">New or Renew? *</legend>
@@ -468,7 +483,8 @@
                 </div>
                 <div>
                     <label for="visa_fee" class="{{ $label }}">Visa fee (PHP)</label>
-                    <input id="visa_fee" type="number" step="0.01" min="0" name="visa_fee" x-model.number="visaFee" class="{{ $field }}">
+                    <input id="visa_fee" type="number" step="0.01" min="0" name="visa_fee" x-model.number="visaFee" :readonly="clientPaysVisa" class="{{ $field }}">
+                    <p x-show="clientPaysVisa" x-cloak class="mt-1 text-[11px] text-dark/55">The client pays it directly.</p>
                 </div>
             </div>
             <input type="hidden" name="insurance_fee" value="0">
@@ -476,7 +492,7 @@
 
             {{-- The country's whole fee, as on the service agreement: the service fee and visa fee above add up to it. --}}
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gray-50 border border-gray-100 px-4 py-3" data-fee-summary>
-                <p class="text-xs text-dark/70" x-text="rate ? destinationValue + ': PHP ' + money(rate.service_fee + rate.visa_fee) + ' per person × ' + travellers + (speed === 'rush' ? ', plus PHP ' + money(rushFee) + ' rush' : '') : 'This country is not on the price list: enter the fees.'"></p>
+                <p class="text-xs text-dark/70" x-text="rate ? destinationValue + ': PHP ' + money(rate.service_fee + (clientPaysVisa ? 0 : rate.visa_fee)) + ' per person × ' + travellers + (speed === 'rush' ? ', plus PHP ' + money(rushFee) + ' rush' : '') : 'This country is not on the price list: enter the fees.'"></p>
                 <p class="text-sm font-bold text-dark" x-text="'Total PHP ' + money(total)"></p>
             </div>
 
@@ -526,7 +542,7 @@
             </div>
             <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Client</dt><dd class="font-bold text-dark" x-text="name || '—'"></dd><dd class="text-xs text-dark/50" x-text="[email, phone].filter(Boolean).join(' · ')"></dd></div>
-                <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Destination</dt><dd class="font-bold text-dark" x-text="destinationValue || '—'"></dd><dd class="text-xs text-dark/50" x-text="typeLabel + (durationOptions.length && duration ? ' · ' + duration + ' days' : '') + (entryOptions.length && entryType ? ' · ' + ((entries[destinationValue] || {})[entryType] || '') : '') + (applicationKind ? ' · ' + (applicationKind === 'renew' ? 'Renew' : 'New') : '') + (asksInviter && hasInviter !== '' ? ' · ' + (hasInviter === '1' ? 'With inviter' : 'No inviter') : '')"></dd></div>
+                <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Destination</dt><dd class="font-bold text-dark" x-text="destinationValue || '—'"></dd><dd class="text-xs text-dark/50" x-text="typeLabel + (durationOptions.length && duration ? ' · ' + duration + ' days' : '') + (entryOptions.length && entryType ? ' · ' + ((entries[destinationValue] || {})[entryType] || '') : '') + (applicationKind ? ' · ' + (applicationKind === 'renew' ? 'Renew' : 'New') : '') + (asksPayer && visaPayer ? ' · Visa fee: ' + ({ amega: 'AMEGA', third_party: 'third party', client: 'client' }[visaPayer]) : '') + (asksInviter && hasInviter !== '' ? ' · ' + (hasInviter === '1' ? 'With inviter' : 'No inviter') : '')"></dd></div>
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Travellers</dt><dd class="font-bold text-dark" x-text="travellers + (speed === 'rush' ? ' · Rush' : ' · Regular')"></dd></div>
                 <div><dt class="text-[10px] font-bold uppercase tracking-wider text-dark/50">Estimated total</dt><dd class="font-bold text-dark" x-text="'PHP ' + money(total)"></dd></div>
             </dl>
@@ -606,6 +622,7 @@
             get asksInviter() { return (this.inviterCountries || []).includes(this.destinationValue); },
 
             init() {
+                if (this.asksPayer && ! this.visaPayer) this.visaPayer = this.payerDefaults[this.destinationValue];
                 if (this.serviceFee === null || this.visaFee === null) {
                     this.serviceFee = 0;
                     this.visaFee = 0;
@@ -615,7 +632,18 @@
                     if (! this.typeOptions.some(option => option.key === this.checklistKey)) this.checklistKey = '';
                     if (! this.durationOptions.some(([days]) => String(days) === this.duration)) this.duration = '';
                     if (! this.entryOptions.some(([key]) => key === this.entryType)) this.entryType = '';
+                    // Each country starts on its usual payer.
+                    this.visaPayer = (this.payerDefaults || {})[this.destinationValue] || '';
+                    this.payerChanged();
                 });
+            },
+
+            get asksPayer() { return !! (this.payerDefaults || {})[this.destinationValue]; },
+            get clientPaysVisa() { return this.asksPayer && this.visaPayer === 'client'; },
+            // The client pays the visa fee directly: it leaves our bill, and comes back when another payer is picked.
+            payerChanged() {
+                if (this.clientPaysVisa) this.visaFee = 0;
+                else if (this.rate) this.visaFee = this.rate.visa_fee * this.travellers;
             },
 
             get entryOptions() { return Object.entries((this.entries || {})[this.destinationValue] || {}); },
@@ -650,7 +678,7 @@
             applyRates() {
                 if (! this.rate) return;
                 this.serviceFee = this.rate.service_fee * this.travellers;
-                this.visaFee = this.rate.visa_fee * this.travellers;
+                this.visaFee = this.clientPaysVisa ? 0 : this.rate.visa_fee * this.travellers;
             },
 
             // A new country replaces the old one's fees; one off the price list starts empty, not on the last country's.
@@ -670,6 +698,7 @@
                 }
                 if (step === 1 && this.durationOptions.length && ! this.duration) problems.duration = 'Choose the visa duration.';
                 if (step === 1 && this.entryOptions.length && ! this.entryType) problems.entry = 'Choose the entry type.';
+                if (step === 1 && this.asksPayer && ! this.visaPayer) problems.payer = 'Choose who pays the visa fee.';
                 if (step === 1 && ! this.applicationKind) problems.kind = 'Choose New or Renew.';
                 if (step === 1 && this.asksInviter && this.hasInviter === '') problems.inviter = 'Answer whether the client has an inviter.';
                 // The draft form must be filled in (at least one answer) before the file can move on to be sent.

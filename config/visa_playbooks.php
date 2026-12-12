@@ -109,7 +109,7 @@ return [
     // China Visa Application Process Flow (office, November 2026), steps 6 to 12.
     'China' => [
         'portal' => 'Chinese Visa Application Service Center, Manila (online portal, then the visa centre)',
-        'fees' => ['China visa fee: paid at the Chinese Visa Application Service Center on submission'],
+        'fees' => ['China visa fee: paid by AMEGA, a third party or the client, as chosen at Step 1'],
         'tasks' => [
             'drafting' => [
                 'draft_prepared' => 'China visa application prepared from the information and supporting documents the applicant gave',
