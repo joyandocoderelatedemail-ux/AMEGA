@@ -1220,6 +1220,24 @@ class VisaApplicationController extends Controller
             return back()->with('error', 'This destination is not filed through a liaison agency.');
         }
 
+        // Step 4: who gets the papers and when, for the acknowledgment the agency signs. Step 5 records the hand-over itself.
+        if ($request->input('action') === 'prepare') {
+            if ($application->liaison_handed_at !== null) {
+                return back()->with('error', 'The hand-over is already recorded.');
+            }
+            $validated = $request->validate([
+                'liaison_agency' => ['required', 'string', 'max:150'],
+                'liaison_planned_at' => ['required', 'date'],
+            ], [
+                'liaison_agency.required' => 'Enter the name of the liaison agency.',
+                'liaison_planned_at.required' => 'Enter the date the documents are given to the agency.',
+            ]);
+            $application->forceFill($validated)->save();
+            ActivityLogger::log('Visa Assistance', 'LIAISON', "{$application->reference} goes to {$validated['liaison_agency']} on {$validated['liaison_planned_at']}");
+
+            return back()->with('success', 'Liaison agency saved. Print the acknowledgment for the agency to sign.');
+        }
+
         if ($request->input('action') === 'returned') {
             if ($application->liaison_handed_at === null) {
                 return back()->with('error', 'Record the hand-over to the agency first.');
@@ -1254,7 +1272,7 @@ class VisaApplicationController extends Controller
             'liaison_agency.required' => 'Enter the name of the liaison agency.',
             'liaison_handed_at.before_or_equal' => 'The date cannot be in the future.',
             'liaison_fee_amount.required' => 'Enter the visa fee paid to the agency (0 if none).',
-            'receipt.required' => 'Upload the agency\'s receipt.',
+            'receipt.required' => 'Upload the acknowledgment the agency signed, or its receipt.',
         ]);
 
         if ($receipt = $request->file('receipt')) {
@@ -1270,6 +1288,22 @@ class VisaApplicationController extends Controller
         ActivityLogger::log('Visa Assistance', 'LIAISON', "Handed {$application->reference} to {$validated['liaison_agency']} on {$validated['liaison_handed_at']}".($takesFee ? " with a visa fee of {$application->currency} ".number_format((float) $validated['liaison_fee_amount'], 2) : ', documents only'));
 
         return back()->with('success', 'Hand-over to the liaison agency recorded. Advance the file to Awaiting Results.');
+    }
+
+    /** Japan and Korea: the acknowledgment the liaison agency signs for the documents and fees given to it. */
+    public function liaisonAcknowledgement(VisaApplication $application): View|RedirectResponse
+    {
+        if ($application->liaison() === null) {
+            return back()->with('error', 'This destination is not filed through a liaison agency.');
+        }
+        if ($held = $application->printBlockerFor(Auth::user())) {
+            return back()->with('error', $held);
+        }
+
+        $application->load(['applicants', 'documents']);
+        ActivityLogger::log('Visa Assistance', 'PRINT', "Printed the liaison agency acknowledgment for {$application->reference}");
+
+        return view('visa-assistance.applications.liaison-acknowledgement', ['application' => $application, 'papers' => $application->liaisonPapers()]);
     }
 
     /** China and the UAE, when a third party pays the visa fee: who, when, how much and the receipt. Recorded once. */

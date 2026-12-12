@@ -1,6 +1,6 @@
 {{--
-    Japan and Korea (config/visa_liaison.php): the file goes through a partner accredited agency. $part 'handover' (the
-    Submission step) explains the process and records the hand-over; 'returned' (Results) records the passport's return.
+    Japan and Korea (config/visa_liaison.php): the file goes through a partner accredited agency. $part 'prepare' (Step 4)
+    takes the agency and the date, and prints the acknowledgment the agency signs; 'handover' (the Submission step) explains the process and records the hand-over; 'returned' (Results) records the passport's return.
     Expects $application, $label, $field, $secondary, $part.
 --}}
 @php
@@ -9,10 +9,40 @@
     $receipts = $application->documents->where('document_type', 'visa_fee_receipt')->where('remarks', 'Liaison agency receipt')->values();
     $locked = $application->isReleasedLocked();
     $takesFee = $application->liaisonTakesFee();
+    $ready = filled($application->liaison_agency) && $application->liaison_planned_at !== null;
+    $canPrint = $application->printBlockerFor(auth()->user()) === null;
+    $done = match ($part) { 'prepare' => $ready, 'handover' => $application->liaison_handed_at !== null, default => $application->liaison_returned_at !== null };
 @endphp
 @if ($liaison)
-<div class="rounded-xl border {{ ($part === 'handover' ? $application->liaison_handed_at : $application->liaison_returned_at) ? 'border-gray-100' : 'border-amber-200 bg-amber-50/40' }} p-4 mb-3" data-liaison>
-    @if ($part === 'handover')
+<div class="rounded-xl border {{ $done ? 'border-gray-100' : 'border-amber-200 bg-amber-50/40' }} p-4 mb-3" data-liaison>
+    @if ($part === 'prepare')
+        <p class="text-xs font-bold text-dark">Documents for the liaison agency</p>
+        <p class="mt-1 mb-3 text-[11px] text-dark/70">The agency files this application, so nothing is encoded on a website. Enter the agency and the date the documents{{ $takesFee ? ' and the visa fee' : '' }} are given to it, then print the acknowledgment for the agency to sign.</p>
+        @if (! $locked && ! $application->liaison_handed_at)
+            <form method="POST" action="{{ route('visa.applications.liaison', $application) }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                @csrf
+                <input type="hidden" name="action" value="prepare">
+                <div class="sm:col-span-2">
+                    <label for="liaison_agency" class="{{ $label }}">Liaison agency *</label>
+                    <input id="liaison_agency" type="text" name="liaison_agency" required maxlength="150" value="{{ old('liaison_agency', $application->liaison_agency) }}" placeholder="Name of the accredited agency" class="{{ $field }}">
+                    @error('liaison_agency') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="liaison_planned_at" class="{{ $label }}">Date given to the agency *</label>
+                    <input id="liaison_planned_at" type="date" name="liaison_planned_at" required value="{{ old('liaison_planned_at', $application->liaison_planned_at?->toDateString()) }}" class="{{ $field }}">
+                    @error('liaison_planned_at') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
+                </div>
+                <div class="sm:col-span-3 flex flex-wrap items-center gap-2">
+                    <button type="submit" class="{{ $ready ? $secondary : $button }}"><i data-lucide="save" class="w-4 h-4"></i> Save</button>
+                    @if ($ready && $canPrint)
+                        <a href="{{ route('visa.applications.liaison-acknowledgement', $application) }}" target="_blank" rel="noopener" class="{{ $button }}"><i data-lucide="printer" class="w-4 h-4"></i> Print acknowledgment</a>
+                    @elseif (! $ready)
+                        <span class="text-[11px] text-dark/50">Save the agency and date to print the acknowledgment.</span>
+                    @endif
+                </div>
+            </form>
+        @endif
+    @elseif ($part === 'handover')
         <p class="text-xs font-bold text-dark">Filed through a liaison agency</p>
         <ol class="mt-1.5 mb-3 space-y-1 text-[11px] text-dark/70 list-decimal list-inside">
             <li>Hand the complete documents{{ $takesFee ? ' and the visa fee' : '' }} to the partner accredited agency{{ $takesFee ? ', and get its receipt' : '' }}.</li>
@@ -21,6 +51,10 @@
         </ol>
         @if ($takesFee)
             <p class="text-[11px] text-dark/50 mb-3">{{ $liaison['note'] }}</p>
+        @endif
+
+        @if ($canPrint)
+            <p class="mb-3"><a href="{{ route('visa.applications.liaison-acknowledgement', $application) }}" target="_blank" rel="noopener" class="{{ $secondary }}"><i data-lucide="printer" class="w-4 h-4"></i> Print acknowledgment</a></p>
         @endif
 
         @if ($application->liaison_handed_at)
@@ -40,12 +74,12 @@
                 <input type="hidden" name="action" value="handover">
                 <div class="sm:col-span-2">
                     <label for="liaison_agency" class="{{ $label }}">Liaison agency *</label>
-                    <input id="liaison_agency" type="text" name="liaison_agency" required maxlength="150" value="{{ old('liaison_agency') }}" placeholder="Name of the accredited agency" class="{{ $field }}">
+                    <input id="liaison_agency" type="text" name="liaison_agency" required maxlength="150" value="{{ old('liaison_agency', $application->liaison_agency) }}" placeholder="Name of the accredited agency" class="{{ $field }}">
                     @error('liaison_agency') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                 </div>
                 <div>
                     <label for="liaison_handed_at" class="{{ $label }}">Date handed over *</label>
-                    <input id="liaison_handed_at" type="date" name="liaison_handed_at" required max="{{ now()->toDateString() }}" value="{{ old('liaison_handed_at', now()->toDateString()) }}" class="{{ $field }}">
+                    <input id="liaison_handed_at" type="date" name="liaison_handed_at" required max="{{ now()->toDateString() }}" value="{{ old('liaison_handed_at', $application->liaison_planned_at?->isPast() ? $application->liaison_planned_at->toDateString() : now()->toDateString()) }}" class="{{ $field }}">
                     @error('liaison_handed_at') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror
                 </div>
                 @if ($takesFee)
@@ -60,7 +94,7 @@
                     <input id="liaison_reference" type="text" name="liaison_reference" maxlength="100" value="{{ old('liaison_reference') }}" placeholder="Their receipt or tracking number" class="{{ $field }}">
                 </div>
                 <div>
-                    <label for="liaison_receipt" class="{{ $label }}">Agency receipt{{ $takesFee ? ' *' : '' }}</label>
+                    <label for="liaison_receipt" class="{{ $label }}">Signed acknowledgment or receipt{{ $takesFee ? ' *' : '' }}</label>
                     <input id="liaison_receipt" type="file" name="receipt" @required($takesFee) accept=".jpg,.jpeg,.png,.webp,.pdf"
                            class="w-full text-[11px] text-dark/70 file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-gray-100 file:text-dark/70 file:font-bold file:text-[11px]">
                     @error('receipt') <p class="mt-1 text-[11px] font-semibold text-rose-600">{{ $message }}</p> @enderror

@@ -128,6 +128,42 @@ class VisaApplication extends Model
         return $this->liaison() !== null && $this->visaPayer() === 'third_party';
     }
 
+    /**
+     * What goes to the liaison agency, for the acknowledgment it signs: each applicant's documents on the file (an
+     * upload, or a checklist row ticked as received) with the number of files, then those of the whole file (the
+     * inviter's). AMEGA's own papers (agreement, receipts, the client's acknowledgment) are left out.
+     *
+     * @return list<array{owner: string, documents: array<string, int>}>
+     */
+    public function liaisonPapers(): array
+    {
+        $rows = collect($this->checklist()['sections'] ?? [])->flatMap(fn (array $section) => collect($section['rows'])
+            ->flatMap(fn (array $row) => isset($row['items']) ? $row['items'] : [$row]))->filter(fn ($row) => isset($row['id'], $row['label']))->pluck('label', 'id');
+        $documents = $this->documents->reject(fn ($document) => in_array($document->document_type, ['signed_acknowledgement', 'signed_agreement', 'visa_fee_receipt'], true));
+        $name = fn ($document): string => match (true) {
+            $document->checklist_item === self::DRAFTED_FORM => 'Visa application form',
+            $rows->has((string) $document->checklist_item) => $rows[$document->checklist_item],
+            filled($document->remarks) && (str_starts_with((string) $document->checklist_item, 'request:') || $document->document_type === 'other') => $document->remarks,
+            default => ucfirst(str_replace('_', ' ', $document->document_type)),
+        };
+        $papers = function (?int $applicantId, string $owner) use ($documents, $name, $rows): array {
+            $filed = $documents->where('visa_applicant_id', $applicantId)->countBy($name)->all();
+            // Received on paper, with nothing uploaded for it.
+            $ticked = collect(($this->checklist_progress ?? [])[$owner] ?? [])
+                ->filter(fn ($tick, $id) => $rows->has((string) $id) && (! empty($tick['orig']) || ! empty($tick['copy'])))
+                ->mapWithKeys(fn ($tick, $id) => [$rows[$id] => 0])->all();
+
+            return $filed + $ticked;
+        };
+
+        $list = $this->applicants->map(fn ($applicant) => ['owner' => $applicant->full_name, 'documents' => $papers($applicant->id, 'applicant:'.$applicant->id)])->all();
+        if (($shared = $papers(null, 'sponsor')) !== []) {
+            $list[] = ['owner' => 'Inviter / whole file', 'documents' => $shared];
+        }
+
+        return $list;
+    }
+
     /** The visa fee payment is under way or done, so who pays it can no longer change. */
     public function visaPaymentStarted(): bool
     {
@@ -414,6 +450,7 @@ class VisaApplication extends Model
             'has_inviter' => 'boolean',
             'visa_payout_amount' => 'decimal:2',
             'costing_updated_at' => 'datetime',
+            'liaison_planned_at' => 'date',
             'liaison_handed_at' => 'date',
             'liaison_returned_at' => 'date',
             'liaison_fee_amount' => 'decimal:2',
@@ -976,8 +1013,10 @@ class VisaApplication extends Model
             // Official Website Encoding: the client's details entered on the embassy's website (older files: drafted).
             'drafting' => match (true) {
                 // A destination with its own tick-list for this step (New Zealand) records the online application there.
-                $this->encoded_at === null && $this->drafted_at === null && $this->stageTasks() === [] => 'Tick "Details encoded on official website" once the client\'s details are entered.',
+                $this->liaison() === null && $this->encoded_at === null && $this->drafted_at === null && $this->stageTasks() === [] => 'Tick "Details encoded on official website" once the client\'s details are entered.',
                 $this->openRequests() !== [] => 'Additional documents are still requested: '.implode('; ', array_column($this->openRequests(), 'label')).'.',
+                // Japan and Korea: who gets the papers, and when, so the acknowledgment the agency signs can be printed.
+                $this->liaison() !== null && $this->liaison_handed_at === null && (blank($this->liaison_agency) || $this->liaison_planned_at === null) => 'Enter the liaison agency and the date the documents are given to it.',
                 default => null,
             },
             // Submission is where the balance is settled: the file must be fully paid.
@@ -1329,10 +1368,15 @@ class VisaApplication extends Model
             'payment' => [$this->usesSteps() ? 'Collect the down payment' : 'Collect the payment', 'fees', 'Go to payment'],
             'acknowledged' => ['Get the Acknowledgment of Documents signed', 'current-step', 'Go to this step'],
             'appointment' => ['Set the DFA appointment', 'current-step', 'Go to this step'],
-            'drafting' => [$this->usesSteps() ? 'Encode the details on the official website' : 'Draft and check the forms', 'current-step', 'Go to this step'],
+            'drafting' => [match (true) {
+                $this->liaison() !== null => 'Prepare the papers for the liaison agency',
+                $this->usesSteps() => 'Encode the details on the official website',
+                default => 'Draft and check the forms',
+            }, 'current-step', 'Go to this step'],
             'lodged' => match (true) {
                 ! $this->usesSteps() => ['Record the result', 'current-step', 'Go to this step'],
                 ! $this->isFullyPaid() => ['Collect the balance', 'fees', 'Go to payment'],
+                $this->liaison() !== null => ['Hand the papers to the liaison agency', 'current-step', 'Go to this step'],
                 default => ['Record the submission', 'current-step', 'Go to this step'],
             },
             'result' => ['Record the result', 'current-step', 'Go to this step'],
@@ -1385,7 +1429,7 @@ class VisaApplication extends Model
      */
     public function liaison(): ?array
     {
-        if (! $this->usesSteps() || blank($this->destination_country)) {
+        if ($this->service_type !== 'visit_visa' || blank($this->destination_country)) {
             return null;
         }
         $country = ['South Korea' => 'Korea', 'Republic of Korea' => 'Korea'][$this->destination_country] ?? $this->destination_country;

@@ -70,6 +70,9 @@ test('form preparation needs every item ticked before the file moves on to submi
     expect($file->fresh()->stageBlocker())->toContain('Still to tick off');
 
     $this->post(route('visa.applications.stage', $file), ['action' => 'tasks', 'tasks' => array_keys($file->fresh()->stageTasks())]);
+    // Then who gets the papers, and when: the liaison agency files it.
+    expect($file->fresh()->stageBlocker())->toContain('Enter the liaison agency');
+    $this->post(route('visa.applications.liaison', $file), ['action' => 'prepare', 'liaison_agency' => 'Partner Travel Corp', 'liaison_planned_at' => now()->toDateString()]);
     expect($file->fresh()->stageBlocker())->toBeNull();
     $this->post(route('visa.applications.advance', $file))->assertSessionHas('success');
     expect($file->fresh()->status)->toBe('lodged');

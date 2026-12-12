@@ -392,6 +392,10 @@
                 @include('visa-assistance.applications._evisa-site', ['application' => $application])
             @endif
             @php $portal = config('visa_playbooks.'.$application->destination_country.'.portal'); @endphp
+            @if ($application->liaison())
+            {{-- Japan and Korea: the agency files it, so nothing is encoded on a website; the papers are prepared for the agency. --}}
+            @include('visa-assistance.applications._liaison', ['part' => 'prepare'])
+            @else
             @unless ($application->isEVisa())
             <p class="text-xs text-dark/70 mb-3">Enter the client's details on the official website{{ $portal ? ' ('.$portal.')' : '' }}, then tick it below with the reference it gives.{{ $application->isEVisa() ? ' Either the reference or an uploaded copy of what was submitted is needed to move on.' : ' A copy of what was submitted can be kept on the file (optional).' }}</p>
             @endunless
@@ -425,13 +429,14 @@
                     </form>
                 @endif
             </div>
+            @endif
 
             {{-- A copy of the drafted forms, kept on the file. --}}
             @php $forms = $application->draftedForms(); @endphp
             <div class="rounded-xl border border-gray-100 p-4 mb-3"
                  x-data="{ names: [], dragging: false }">
                 <div class="flex flex-wrap items-baseline justify-between gap-2 mb-2">
-                    <p class="{{ $label }}">Copy of the submitted application{{ $application->isEVisa() ? '' : ' (optional)' }}</p>
+                    <p class="{{ $label }}">{{ $application->liaison() ? 'Copy of the filled-in forms' : 'Copy of the submitted application' }}{{ $application->isEVisa() ? '' : ' (optional)' }}</p>
                     <p class="text-[10px] font-semibold {{ $forms->isEmpty() ? 'text-dark/40' : 'text-emerald-700' }}">
                         {{ $forms->isEmpty() ? 'None kept yet' : $forms->count().' '.Str::plural('copy', $forms->count()).' on file' }}
                     </p>
